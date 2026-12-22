@@ -1,243 +1,103 @@
-# 【Deprecation notice】
-It has been more than a year since the last commit (other than update to this README). I can't allocate time to maintain this project, hence the inclusion of this deprecation notice. However, it is more than just not being able to have time for this.
+# osu-replay-renderer
 
-## Implementation is janky
-The current implementation involves IPC with ffmpeg, which impacts the performance during rendering. Although I am streaming raw image data from game process to ffmpeg over stdin, it can be done better by doing all encoding directly from game framebuffer to ffmpeg using C# binding.
+osu!lazer 리플레이를 영상으로 만드는 윈도우용 프로그램입니다. osu!lazer의 게임 코드(`osu.Game`)를 그대로 불러 써서, lazer 전용 모드와 판정까지 게임과 똑같이 그려집니다.
 
-My wish is being able to make animation using o!f, then render the animation as video frames and include them in container like MP4 or MKV, without resorting to IPC. My theory is that, if I make a new renderer that's basically OpenGL but for offline rendering, I can send the framebuffer to ffmpeg directly. If you want to implement this then you also want to change the clock to manually control as well, because the current clock uses the system time on o!f by default.
+[nahkd123/osu-replay-viewer](https://github.com/nahkd123/osu-replay-viewer)를 최신 osu!lazer에 맞게 옮기고, 그 위에 GUI와 HUD, 빠른 렌더링을 더한 것입니다.
 
-## Speed adjustment mods will not works
-Double time, Half time and other speed adjustment mods will not works.
+## 기능
 
----
+- **GUI**: 리플레이를 목록에서 고르고 설정을 바꾼 뒤 버튼 하나로 렌더링합니다. osu!lazer 폴더는 자동으로 찾습니다.
+- **exe 하나**: 설정 창과 렌더러가 한 파일입니다. 설정과 결과 영상은 exe 옆의 `data`, `videos` 폴더에 저장됩니다.
+- **lazer 데이터를 건드리지 않음**: 비트맵과 스킨은 lazer 폴더에서 읽기만 하고, 데이터베이스는 사본을 떠서 씁니다.
+- **인트로 카드와 결과 카드**: 곡 정보, 난이도 수치, 랭크 상태, 결과와 온라인 순위표, PP.
+- **게임 중 HUD**: 난이도 그래프(aim / speed / reading), 실시간 순위표, 키 입력 기록과 BPM, 히트 에러 바, UR, PP, 점수와 진행 막대. 위치는 배치 편집기에서 옮길 수 있습니다.
+- **모션 블러**: 영상 한 프레임마다 여러 프레임을 그려 섞습니다 (최대 16배).
+- **빠른 렌더링**: 프레임을 그래픽 카드에서 섞고 색 변환까지 한 뒤 한 번만 읽어 오며, 영상을 여러 구간으로 나눠 동시에 렌더링합니다.
+- **인코더**: H.264, HEVC, AV1 (NVIDIA), H.264 (Intel, AMD), libx264, libx265.
 
-# osu! Replay Viewer
-_Based on osu!lazer_
+## 필요한 것
 
-This replay viewer allow you to view imported replays (yes you have to import them in osu!lazer
-client) without launching the actual game, and you can also render replays to video files, thanks
-to FFmpeg.
+- Windows 10 이상 (64비트)
+- osu!lazer와 그 안에 저장된 리플레이
+- [FFmpeg](https://ffmpeg.org/): exe 옆에 두거나 PATH에 있어야 합니다
+- 온라인 순위표와 프로필 사진을 쓰려면 osu! API v2의 OAuth 애플리케이션 (Client ID와 Client Secret). 없어도 렌더링은 됩니다.
 
-This project aims to make replay viewer without modifying the official game code or write entire
-thing from scratch, but uses components from the game instead. Because of this, it's much more easy
-to upgrade to make UI matches with actual game
+## 빌드
 
-> This project somewhat implemented [this](https://github.com/ppy/osu/discussions/12986) idea (except
-  we're running outside the official client)
+[.NET 10 SDK](https://dotnet.microsoft.com/download)가 필요합니다.
 
-## Features
-- View downloaded replays (now with custom skins support)
-- Download replays (if you can log in)
-- Render replays to video file (FFmpeg required)
-
-## Basic Usage
-```sh
-# List all downloaded replays
-# Look for replay GUID (something like f1bb0aa3-5111-4534-b93d-e1e20074f7fe) and pass it to
-# --view local <GUID>
-osu-replay-viewer --list
-
-# View replay
-osu-replay-viewer --view local f1bb0aa3-5111-4534-b93d-e1e20074f7fe
-
-# List all available skins
-osu-replay-viewer --list-skin
-
-# View replay with given skin
-osu-replay-viewer --skin select "osu!classic" --view local f1bb0aa3-5111-4534-b93d-e1e20074f7fe
+```powershell
+dotnet publish osu-replay-renderer-gui -c Release -o dist
 ```
 
-## Requirements
-- [.NET 5.0](https://dotnet.microsoft.com/download/dotnet/5.0)
-- OpenGL ES 3.0 compatible device
-- FFmpeg installed as command (a.k.a you must be able to run ``ffmpeg`` without including an entire
-  path to it) if you want to render the replay to video
+`dist\osu-replay-renderer.exe`가 만들어집니다.
 
-This replay viewer is not guranteed to works on platforms other than Windows, but at least it's managed
-to works on Linux previously. If you have any problem related to Linux platform, please create a new
-issue.
+## 구조
 
-## Installing FFmpeg
-1. Grab FFmpeg binaries [here](https://www.ffmpeg.org/download.html)
-  > Linux users can also install FFmpeg from package manager included in their distribution
+| 폴더 | 역할 |
+|---|---|
+| `osu-replay-viewer` | 리플레이를 재생하고 영상으로 뽑는 엔진. 명령줄로도 쓸 수 있습니다. |
+| `osu-replay-renderer-gui` | 설정 창 (WPF). 엔진을 뒤에서 실행하고 진행률을 보여 줍니다. |
 
-  > Windows users can download FFmpeg [here](https://www.gyan.dev/ffmpeg/builds/) or
-    [here](https://github.com/BtbN/FFmpeg-Builds/releases)
+배포본에서는 같은 exe가 인자 없이 실행되면 설정 창으로, 렌더링 인자를 받으면 엔진으로 동작합니다.
 
-2. Include ``ffmpeg`` in command line path
-3. Confirm that it's working by running ``ffmpeg`` alone
+## 알아 둘 점
 
-> For the best encoding speed, you can install FFmpeg with hardware acceleration. To actually use
-  hardware acceleration, see [hardware acceleration](#hardware-acceleration)
+- 업로드할 영상은 H.264로 만드세요. AV1은 받지 않는 곳이 많습니다.
+- 여러 구간 동시 렌더링은 30초보다 짧은 영상과, 속도가 점점 바뀌는 모드(Wind Up, Wind Down, Adaptive Speed)에서는 쓰이지 않습니다.
 
-## Command Line arguments
-> You can view all command line arguments by running the executable without arguments
+## 출처와 라이선스
 
-Output of ``osu-replay-viewer --help``:
-```
-Usage:
-  dotnet run osu-replay-renderer [options...]
-  osu-replay-renderer [options...]
+이 저장소의 코드는 [MIT 라이선스](LICENSE)입니다. 원작 osu-replay-viewer의 저작권 표시(Copyright (c) 2021 nahkd)를 그대로 유지합니다.
 
-  --yes
-    Always Yes
-    Always answer yes to all prompts. Similar to 'command | yes'
+### 기반이 된 코드
 
-  --mod-override           <<Mod Name/acronyms:AC>>
-    Alternatives: -MOD
-    Mod Override
-    Override Mod(s). You can use 'no-mod' or 'acronyms:NM' to clear all mods
+| 프로젝트 | 쓰임 | 라이선스 |
+|---|---|---|
+| [nahkd123/osu-replay-viewer](https://github.com/nahkd123/osu-replay-viewer) | 이 프로젝트의 출발점. 저장소 기록이 그대로 이어져 있습니다. | MIT |
 
-  --query                  <Keyword>
-    Alternatives: -q
-    Query
-    Query data (Eg: find something in help index or query replays)
+### 라이브러리
 
-  --list
-    Alternatives: -list, -l
-    List Replays
-    List all local replays
+빌드할 때 NuGet에서 받아 오며, 이 저장소에 소스가 들어 있지는 않습니다.
 
-  --view                   <Type (local/online/file/auto)> <Score GUID/Beatmap ID (auto)/File.osr>
-    Alternatives: -view, -i
-    View Replay
-    Select a replay to view. This options must be always present (excluding -list options)
+| 프로젝트 | 쓰임 | 라이선스 |
+|---|---|---|
+| [ppy/osu](https://github.com/ppy/osu) (`ppy.osu.Game`과 네 가지 룰셋) | 게임 재생, 판정, 난이도와 PP 계산, 화면 요소 | MIT |
+| [ppy/osu-framework](https://github.com/ppy/osu-framework) | 그래픽, 소리, 입력의 바탕 | MIT |
+| [ppy/osu-resources](https://github.com/ppy/osu-resources) | 게임의 글꼴, 효과음, 그림 (결과 카드의 랭크 효과음 포함) | CC BY-NC 4.0 (비상업적 이용만 허용) |
+| [realm/realm-dotnet](https://github.com/realm/realm-dotnet) | lazer 데이터베이스 읽기 | Apache-2.0 |
+| [ManagedBass](https://github.com/ManagedBass/ManagedBass) | 소리 라이브러리 BASS의 .NET 연결부 | MIT |
+| [BASS](https://www.un4seen.com/) | 소리 재생과 디코딩 | 독점 라이선스. 비상업적 이용은 무료 |
+| [SoundTouch.Net](https://github.com/owoudenberg/soundtouch.net) | 속도 변경 모드의 소리 처리 | LGPL-2.1 |
 
-  --help
-    Alternatives: -h
-    Help Index
-    View help with details
+그 밖에 `osu.Game`이 끌어오는 라이브러리들은 각자의 라이선스를 따릅니다.
 
-  --headless
-    Alternatives: -H
-    Headless Mode
-    Switch to headless mode (not rendering anything to screen)
+### 따로 실행하는 프로그램
 
-  --headless-loopback      <Input Device ID> <Output Device ID> <Output File (.wav)>
-    Alternatives: -HL
-    Headless Audio Loopback
-    Record audio produced by headless host through loopback device
+| 프로젝트 | 쓰임 | 라이선스 |
+|---|---|---|
+| [FFmpeg](https://ffmpeg.org/) | 영상 인코딩, 곡 디코딩, 구간 이어 붙이기. 별도 프로그램으로 실행하며 이 저장소에 들어 있지 않습니다. | LGPL-2.1 이상. 빌드에 따라 GPL |
 
-  --record
-    Alternatives: -R
-    Record Mode
-    Switch to record mode
+### 동작과 모양을 참고한 것
 
-  --record-output          <Output = osu-replay.mp4>
-    Alternatives: -O
-    Record Output
-    Set record output
+아래 프로젝트들에서는 **코드, 글꼴, 그림을 가져오지 않았습니다.** 어떻게 동작하는지와 크기·비율 같은 수치를 보고 C#으로 새로 만들었습니다.
 
-  --record-audio           <Output = <--record-output>.wav>
-    Alternatives: --record-audio-output, -AO
-    Record Audio Output
-    Set record audio output (the file is always in RIFF Wave format)
+| 프로젝트 | 참고한 것 | 라이선스 |
+|---|---|---|
+| [Wieku/danser-go](https://github.com/Wieku/danser-go) | 모션 블러의 가중치 방식(프레임을 가우시안으로 섞는 방법과 그 폭), 그래픽 카드에서 YUV로 바꾸는 구조, 런처 형태의 GUI | GPL-3.0 |
+| [ParaliyzedEvo/EvosOverlay](https://github.com/ParaliyzedEvo/EvosOverlay) | 왼쪽 아래 난이도 그래프와 판정 표시의 구성, 그래프를 구간별 최댓값으로 그리는 방식, 순위표 구성 | GPL-3.0 |
+| [tosuapp/tosu](https://github.com/tosuapp/tosu) | 오버레이 조각의 위치를 지정하는 방식 (배치 편집기) | LGPL-3.0 |
+| [tosuapp/counters](https://github.com/tosuapp/counters) 의 KeyOverlay by HosizoraN | 키 입력 기록의 배치와 크기 | 라이선스 표시 없음 |
+| tosuapp/counters 의 BTMC Key Overlay by L1te | 키별 BPM 계산 방식 | MIT |
+| tosuapp/counters 의 HitErrorMeter by KapiWilq | 히트 에러 바의 배치, 판정 구간별 길이와 색 구분 | 라이선스 표시 없음 |
+| tosuapp/counters 의 ANON OVERLAY by ANON TOKYO | 콤보·UR·PP의 배치, 위쪽 가운데의 점수·정확도·진행 막대 배치 | CC BY-ND 4.0 |
+| [cpol의 리플레이 영상](https://www.youtube.com/watch?v=hNfyXPRv4iE) | 인트로 카드에 넣을 정보와 랭크 상태 표시, 결과 화면에서 효과음을 쓰는 방식 | 해당 없음 (영상) |
 
-  --record-resolution      <Width = 1280> <Height = 600>
-    Alternatives: -RSL
-    Record Resolution
-    Set the output resolution
+### 온라인 서비스
 
-  --record-fps             <FPS = 60>
-    Alternatives: -FPS
-    Record FPS
-    Set the output FPS
+| 서비스 | 쓰임 |
+|---|---|
+| [osu! API v2](https://osu.ppy.sh/docs/index.html) | 순위표, 사용자 정보, 비트맵의 랭크 상태. 사용자가 직접 만든 OAuth 애플리케이션으로 접속합니다 (Client Credentials). |
+| `assets.ppy.sh`, `a.ppy.sh` | 배경이 없는 비트맵의 표지 그림, 프로필 사진 |
 
-  --jpeg
-    Alternatives: -JPG
-    Jpeg Output Mode
-    Send Jpeg data to FFmpeg process instead of raw pixels
-
-  --ffmpeg-preset          <Preset = slow>
-    Alternatives: -FPR
-    FFmpeg H264 Encoding Preset
-    Set the FFmpeg H264 Encoding preset
-
-  --ffmpeg-frames-blending <Blending = 1>
-    Alternatives: -FBL
-    FFmpeg Frames Blending
-    Blend multiple frames to create smooth transition. Default is 1x
-
-  --ffmpeg-minterpolation
-    Alternatives: -FMI
-    FFmpeg Motion Interpolation
-    Use motion interpolation to create smooth transition
-
-  --ffmpeg-encoder         <Encoder = libx264>
-    Alternatives: -FENC
-    FFmpeg Video Encoder
-    Set video encoder for FFmpeg. 'ffmpeg -encoders' for the list
-
-  --ffmpeg-bitrate         <Bitrate = 100M>
-    Alternatives: -FQ
-    FFmpeg Global Quality
-    Set the max bitrate for output video
-
-  --experimental           <Flag>
-    Alternatives: -experimental
-    Experimental Toggle
-    Toggle experimental feature
-
-  --overlay-override       <true/false>
-    Alternatives: -overlay
-    Override Overlay Options
-    Control the visiblity of player overlay
-
-  --skin                   <Type (import/select)> <Skin name/File.osk>
-    Alternatives: -skin, -s
-    Select Skin
-    Select a skin to use in replay
-
-  --list-skin
-    Alternatives: --list-skins, -lskins, -lskin
-    List Skins
-    List all available skins
-```
-
-## Build
-To build this project, you need:
-
-- .NET 5.0 SDK
-- Git
-
-Clone this repository (``git clone``), then build it with ``dotnet build`` command.
-
-You can also build and run directly, using ``dotnet run osu-replay-viewer``
-
-## Troubleshooting
-### "No corresponding beatmap for the score could be found"
-You need to import the beatmap to your current osu!lazer installation (works best with ranked maps).
-
-## Tips
-### Hardware Acceleration
-To use hardware acceleration, you need:
-- FFmpeg with hardware acceleration
-- Compatible hardware (Intel, AMD or NVIDIA GPUs)
-- Driver
-
-Simply add ``--ffmpeg-encoder h264_<qsv/amf/nvenc>`` or ``--ffmpeg-encoder hevc<qsv/amf/nvenc>`` to
-enable hardware encoding. (Eg: ``osu-replay-renderer --view local 1337 --record --ffmpeg-encoder h264_qsv``)
-
-Here is the table for hardware encoders:
-| Vendor | Encoder    | Codec | Note     |
-|--------|------------|-------|----------|
-| any    | libx264    | H.264 | Uses CPU |
-| Intel  | h264_qsv   | H.264 |          |
-| AMD    | h264_amf   | H.264 |          |
-| NVIDIA | h264_nvenc | H.264 |          |
-| any    | libx265    | HEVC  | Uses CPU |
-| Intel  | hevc_qsv   | HEVC  |          |
-| AMD    | hevc_amf   | HEVC  |          |
-| NVIDIA | hevc_nvenc | HEVC  |          |
-
-## Planned
-This is the list of stuffs that I want to changes. It can be planned features or just revamp the code.
-
-- Live Graphs (Live PP, accuracy or difficulty)
-- Custom HUD from DLLs (similar to osu! custom rulesets)
-- Customiztation
-- Split CLI system to seperate project (if you're willing to use it)
-- Change the project name
-- Allow user to choose different osu!lazer application directory
-
-> While Live PP Graph is currently possible, it would be nice if someone exposes them as bindables.
+osu!는 ppy Pty Ltd의 상표입니다. 이 프로젝트는 ppy나 osu! 팀과 관계가 없습니다.
