@@ -1,48 +1,93 @@
-﻿using osu.Framework;
-using osu.Framework.Platform;
 using osu_replay_renderer_netcore.CLI;
 using osu_replay_renderer_netcore.CustomHosts;
-using osu_replay_renderer_netcore.Patching;
 using System;
+using System.Globalization;
 using System.IO;
 
 namespace osu_replay_renderer_netcore
 {
-    class Program
+    public static class Program
     {
-        static void Main(string[] args)
+        /// <summary>
+        /// Name of the data folder this tool keeps its beatmaps, skins and scores in.
+        /// Deliberately not "osu": opening the real osu!lazer database with a different
+        /// game version can upgrade it in a way the installed game can no longer read.
+        /// </summary>
+        public const string STORAGE_NAME = DataFolder.NAME;
+
+        /// <summary>
+        /// Render a replay to a video file, or list the installed game's library.
+        /// </summary>
+        /// <returns>0 when the request was carried out, 1 when the arguments were rejected, 2 when rendering did not complete.</returns>
+        /// <summary>
+        /// The game learns which rulesets there are from the ruleset libraries it finds as files
+        /// beside it, or already loaded. Packed into a single program there are no such files,
+        /// and a library is only loaded when something of it is first used; so with a new
+        /// database the game would find no rulesets at all. Naming a type of each loads them.
+        /// </summary>
+        private static readonly System.Reflection.Assembly[] rulesets =
         {
-            // Command tree
+            typeof(osu.Game.Rulesets.Osu.OsuRuleset).Assembly,
+            typeof(osu.Game.Rulesets.Taiko.TaikoRuleset).Assembly,
+            typeof(osu.Game.Rulesets.Catch.CatchRuleset).Assembly,
+            typeof(osu.Game.Rulesets.Mania.ManiaRuleset).Assembly,
+        };
+
+        public static int Main(string[] args)
+        {
+            GC.KeepAlive(rulesets);
+
+            try
+            {
+                // Song titles are frequently not representable in the console's default code page.
+                Console.OutputEncoding = System.Text.Encoding.UTF8;
+            }
+            catch (IOException)
+            {
+                // No console attached; nothing to configure.
+            }
+
             OptionDescription alwaysYes;
             OptionDescription modOverride;
             OptionDescription query;
 
             OptionDescription generalHelp;
-            OptionDescription generalList;
             OptionDescription generalView;
 
-            OptionDescription headlessMode;
-            OptionDescription headlessLoopback;
-
-            OptionDescription recordMode;
             OptionDescription recordOutput;
             OptionDescription recordResolution;
             OptionDescription recordFPS;
             OptionDescription recordAudioOutput;
             OptionDescription recordJpegMode;
+            OptionDescription resultsSeconds;
+            OptionDescription introSeconds;
+            OptionDescription noBackgroundDownload;
 
+            OptionDescription ffmpegPath;
             OptionDescription ffmpegPreset;
             OptionDescription ffmpegFramesBlending;
             OptionDescription ffmpegMotionInterpolation;
+            OptionDescription motionBlurFrames;
             OptionDescription ffmpegVideoEncoder;
             OptionDescription ffmpegBitrate;
 
             OptionDescription experimental;
             OptionDescription overrideOverlayOptions;
             OptionDescription applySkin;
-            OptionDescription listSkins;
+            OptionDescription gameSetting;
+            OptionDescription rulesetSetting;
+            OptionDescription hudEdit;
+            OptionDescription noKeyHistory;
+            OptionDescription noHitErrorBar;
+            OptionDescription noScorePanel;
+            OptionDescription noResultsSound;
+            OptionDescription musicVolume;
+            OptionDescription effectVolume;
             OptionDescription test;
-            
+            OptionDescription importBeatmap;
+            OptionDescription lazerDirectory;
+            OptionDescription listJson;
+
             CommandLineProcessor cli = new()
             {
                 Options = new[]
@@ -65,26 +110,18 @@ namespace osu_replay_renderer_netcore
                     query = new()
                     {
                         Name = "Query",
-                        Description = "Query data (Eg: find something in help index or query replays)",
+                        Description = "Find something in the help index",
                         DoubleDashes = new[] { "query" },
                         SingleDash = new[] { "q" },
                         Parameters = new[] { "Keyword" }
                     },
-
-                    generalList = new()
-                    {
-                        Name = "List Replays",
-                        Description = "List all local replays",
-                        DoubleDashes = new[] { "list" },
-                        SingleDash = new[] { "list", "l" }
-                    },
                     generalView = new()
                     {
-                        Name = "View Replay",
-                        Description = "Select a replay to view. This options must be always present (excluding -list options)",
+                        Name = "Replay",
+                        Description = "The replay to render. Always required, except with --list-json",
                         DoubleDashes = new[] { "view" },
                         SingleDash = new[] { "view", "i" },
-                        Parameters = new[] { "Type (local/online/file/auto)", "Score GUID/Beatmap ID (auto)/File.osr" }
+                        Parameters = new[] { "Type (lazer/local/online/file/auto)", "Score GUID/Beatmap ID (auto)/File.osr" }
                     },
                     generalHelp = new()
                     {
@@ -93,36 +130,19 @@ namespace osu_replay_renderer_netcore
                         DoubleDashes = new[] { "help" },
                         SingleDash = new[] { "h" }
                     },
-
-                    // Headless options
-                    headlessMode = new()
-                    {
-                        Name = "Headless Mode",
-                        Description = "Switch to headless mode (not rendering anything to screen)",
-                        DoubleDashes = new[] { "headless" },
-                        SingleDash = new[] { "H" }
-                    },
-                    headlessLoopback = new()
-                    {
-                        Name = "Headless Audio Loopback",
-                        Description = "Record audio produced by headless host through loopback device",
-                        DoubleDashes = new[] { "headless-loopback" },
-                        SingleDash = new[] { "HL" },
-                        Parameters = new[] { "Input Device ID", "Output Device ID", "Output File (.wav)" }
-                    },
-
-                    // Record options
-                    recordMode = new()
+                    new()
                     {
                         Name = "Record Mode",
-                        Description = "Switch to record mode",
+                        Description = "Accepted for compatibility; rendering to a file is the only mode",
                         DoubleDashes = new[] { "record" },
                         SingleDash = new[] { "R" }
                     },
+
+                    // Output
                     recordOutput = new()
                     {
-                        Name = "Record Output",
-                        Description = "Set record output",
+                        Name = "Output",
+                        Description = "The video file to write",
                         DoubleDashes = new[] { "record-output" },
                         SingleDash = new[] { "O" },
                         Parameters = new[] { "Output = osu-replay.mp4" },
@@ -130,24 +150,24 @@ namespace osu_replay_renderer_netcore
                     },
                     recordAudioOutput = new()
                     {
-                        Name = "Record Audio Output",
-                        Description = "Set record audio output (the file is always in RIFF Wave format)",
+                        Name = "Audio Output",
+                        Description = "Where the intermediate audio is written (always RIFF Wave)",
                         DoubleDashes = new[] { "record-audio", "record-audio-output" },
                         SingleDash = new[] { "AO" },
                         Parameters = new[] { "Output = <--record-output>.wav" }
                     },
                     recordResolution = new()
                     {
-                        Name = "Record Resolution",
+                        Name = "Resolution",
                         Description = "Set the output resolution",
                         DoubleDashes = new[] { "record-resolution" },
                         SingleDash = new[] { "RSL" },
-                        Parameters = new[] { "Width = 1280", "Height = 600" },
-                        ProcessedParameters = new[] { "1280", "600" }
+                        Parameters = new[] { "Width = 1280", "Height = 720" },
+                        ProcessedParameters = new[] { "1280", "720" }
                     },
                     recordFPS = new()
                     {
-                        Name = "Record FPS",
+                        Name = "FPS",
                         Description = "Set the output FPS",
                         DoubleDashes = new[] { "record-fps" },
                         SingleDash = new[] { "FPS" },
@@ -161,8 +181,31 @@ namespace osu_replay_renderer_netcore
                         DoubleDashes = new[] { "jpeg" },
                         SingleDash = new[] { "JPG" }
                     },
+                    introSeconds = new()
+                    {
+                        Name = "Intro Duration",
+                        Description = "Seconds to show the song's details (difficulty settings, BPM, length) before gameplay. 0 leaves the intro out",
+                        DoubleDashes = new[] { "intro-seconds" },
+                        Parameters = new[] { "Seconds = 0" },
+                        ProcessedParameters = new[] { "0" }
+                    },
+                    resultsSeconds = new()
+                    {
+                        Name = "Results Screen Duration",
+                        Description = "Seconds of the results screen to include at the end. 0 ends the video when the results screen appears",
+                        DoubleDashes = new[] { "results-seconds" },
+                        Parameters = new[] { "Seconds = 5" },
+                        ProcessedParameters = new[] { "5" }
+                    },
 
                     // FFmpeg options
+                    ffmpegPath = new()
+                    {
+                        Name = "FFmpeg Location",
+                        Description = "The FFmpeg program to use. Without this, one next to this program or on the PATH is used",
+                        DoubleDashes = new[] { "ffmpeg-path" },
+                        Parameters = new[] { "ffmpeg.exe" }
+                    },
                     ffmpegPreset = new()
                     {
                         Name = "FFmpeg H264 Encoding Preset",
@@ -174,12 +217,26 @@ namespace osu_replay_renderer_netcore
                     },
                     ffmpegFramesBlending = new()
                     {
-                        Name = "FFmpeg Frames Blending",
-                        Description = "Blend multiple frames to create smooth transition. Default is 1x",
-                        DoubleDashes = new[] { "ffmpeg-frames-blending" },
+                        Name = "Motion Blur Quality",
+                        Description = "Motion blur: draw this many frames for every frame of the video and blend them. 1 turns it off; rendering takes about this many times longer",
+                        DoubleDashes = new[] { "motion-blur", "ffmpeg-frames-blending" },
                         SingleDash = new[] { "FBL" },
                         Parameters = new[] { "Blending = 1" },
                         ProcessedParameters = new[] { "1" }
+                    },
+                    noBackgroundDownload = new()
+                    {
+                        Name = "No Background Download",
+                        Description = "Do not fetch a beatmap's missing background picture from the osu! website",
+                        DoubleDashes = new[] { "no-background-download" }
+                    },
+                    motionBlurFrames = new()
+                    {
+                        Name = "Motion Blur Length",
+                        Description = "Motion blur: how many of the drawn frames go into one video frame. Defaults to one and a half times the motion blur quality; lower is a shorter blur, higher a longer one",
+                        DoubleDashes = new[] { "motion-blur-frames" },
+                        Parameters = new[] { "Frames = 0" },
+                        ProcessedParameters = new[] { "0" }
                     },
                     ffmpegMotionInterpolation = new()
                     {
@@ -207,19 +264,71 @@ namespace osu_replay_renderer_netcore
                         ProcessedParameters = new[] { "100M" }
                     },
 
-                    // Misc
-                    experimental = new()
+                    // Look and sound
+                    gameSetting = new()
                     {
-                        Name = "Experimental Toggle",
-                        Description = "Toggle experimental feature",
-                        DoubleDashes = new[] { "experimental" },
-                        SingleDash = new[] { "experimental" },
-                        Parameters = new[] { "Flag" }
+                        Name = "Game Setting",
+                        Description = "Set one of osu!lazer's own settings by name, such as 'DimLevel 0.8' or 'HUDVisibilityMode Never'. Can be repeated",
+                        DoubleDashes = new[] { "setting" },
+                        Parameters = new[] { "Name", "Value" }
+                    },
+                    noKeyHistory = new()
+                    {
+                        Name = "No Key History",
+                        Description = "Leave out the rows that show each key's presses as tiles",
+                        DoubleDashes = new[] { "no-key-history" }
+                    },
+                    noHitErrorBar = new()
+                    {
+                        Name = "No Hit Error Bar",
+                        Description = "Leave out the strip with the combo, hit error bar, unstable rate and pp, and keep the game's own hit error meters",
+                        DoubleDashes = new[] { "no-hit-error-bar" }
+                    },
+                    noResultsSound = new()
+                    {
+                        Name = "No Results Sound",
+                        Description = "Leave out the sound that goes with the results card",
+                        DoubleDashes = new[] { "no-results-sound" }
+                    },
+                    noScorePanel = new()
+                    {
+                        Name = "No Score Panel",
+                        Description = "Leave out the progress bar, score, accuracy and rank at the top of the screen",
+                        DoubleDashes = new[] { "no-score-panel" }
+                    },
+                    hudEdit = new()
+                    {
+                        Name = "HUD Layout Editor",
+                        Description = "Instead of rendering, play the replay in a window where the renderer's own HUD pieces can be dragged to where they should be. The layout is kept for later renders",
+                        DoubleDashes = new[] { "hud-edit" }
+                    },
+                    rulesetSetting = new()
+                    {
+                        Name = "Ruleset Setting",
+                        Description = "Set one of the replay's ruleset's own settings by name, e.g. SnakingOutSliders false. Ignored by rulesets without that setting. Can be given more than once",
+                        DoubleDashes = new[] { "ruleset-setting" },
+                        Parameters = new[] { "Name", "Value" }
+                    },
+                    musicVolume = new()
+                    {
+                        Name = "Music Volume",
+                        Description = "Loudness of the song in the video, in percent",
+                        DoubleDashes = new[] { "volume-music" },
+                        Parameters = new[] { "Percent = 100" },
+                        ProcessedParameters = new[] { "100" }
+                    },
+                    effectVolume = new()
+                    {
+                        Name = "Effect Volume",
+                        Description = "Loudness of hit sounds in the video, in percent",
+                        DoubleDashes = new[] { "volume-effects" },
+                        Parameters = new[] { "Percent = 100" },
+                        ProcessedParameters = new[] { "100" }
                     },
                     overrideOverlayOptions = new()
                     {
-                        Name = "Override Overlay Options",
-                        Description = "Control the visiblity of player overlay",
+                        Name = "Hide Player Overlays",
+                        Description = "Hide the replay controls and skip prompt. On unless set to false",
                         DoubleDashes = new[] { "overlay-override" },
                         SingleDash = new[] { "overlay" },
                         Parameters = new[] { "true/false" }
@@ -230,14 +339,41 @@ namespace osu_replay_renderer_netcore
                         Description = "Select a skin to use in replay",
                         DoubleDashes = new[] { "skin" },
                         SingleDash = new[] { "skin", "s" },
-                        Parameters = new[] { "Type (import/select)", "Skin name/File.osk" }
+                        Parameters = new[] { "Type (import/select/lazer)", "Skin name/File.osk/Skin GUID (lazer)" }
                     },
-                    listSkins = new()
+
+                    // Sources
+                    importBeatmap = new()
                     {
-                        Name = "List Skins",
-                        Description = "List all available skins",
-                        DoubleDashes = new[] { "list-skin", "list-skins" },
-                        SingleDash = new [] { "lskins", "lskin" }
+                        Name = "Import Beatmap",
+                        Description = "Import a beatmap archive before opening the replay. With '--view auto 0' the hardest difficulty of this archive is played",
+                        DoubleDashes = new[] { "beatmap" },
+                        SingleDash = new[] { "b" },
+                        Parameters = new[] { "File.osz" }
+                    },
+                    lazerDirectory = new()
+                    {
+                        Name = "osu!lazer Data Folder",
+                        Description = "Folder of the installed osu!lazer to read replays, beatmaps and skins from. Found automatically when omitted",
+                        DoubleDashes = new[] { "lazer-dir" },
+                        Parameters = new[] { "Folder" }
+                    },
+                    listJson = new()
+                    {
+                        Name = "List Library As JSON",
+                        Description = "Write the replays and skins of the installed osu!lazer to a JSON file, then exit",
+                        DoubleDashes = new[] { "list-json" },
+                        Parameters = new[] { "Output.json" }
+                    },
+
+                    // Misc
+                    experimental = new()
+                    {
+                        Name = "Experimental Toggle",
+                        Description = "Toggle experimental feature",
+                        DoubleDashes = new[] { "experimental" },
+                        SingleDash = new[] { "experimental" },
+                        Parameters = new[] { "Flag" }
                     },
                     test = new()
                     {
@@ -249,165 +385,160 @@ namespace osu_replay_renderer_netcore
                 }
             };
 
-            // Apply patches
-            if (ShouldApplyPatch(args))
-            {
-                AudioPatcher.DoPatching();
-            }
-
             var game = new OsuGameRecorder();
             modOverride.OnOptions += (args) => { game.ModsOverride.Add(args[0]); };
             experimental.OnOptions += (args) => { game.ExperimentalFlags.Add(args[0]); };
+            gameSetting.OnOptions += (args) => { game.SettingOverrides.Add((args[0], args[1])); };
+            rulesetSetting.OnOptions += (args) => { game.RulesetSettingOverrides.Add((args[0], args[1])); };
             test.OnOptions += (args) => { SimpleTest.ExecuteTest(args[0]); };
-            GameHost host;
+            ReplayRecordGameHost host;
 
             try
             {
-                var progParams = cli.ProcessOptionsAndFilter(args);
-                if (test.Triggered) return;
+                cli.ProcessOptionsAndFilter(args);
+                if (test.Triggered) return 0;
+                game.LazerDataFolder = Lazer.LazerLocator.Find(lazerDirectory.Triggered ? lazerDirectory[0] : null);
+
+                if (listJson.Triggered)
+                {
+                    if (game.LazerDataFolder == null) throw new CLIException
+                    {
+                        Cause = "osu!lazer",
+                        DisplayMessage = "No osu!lazer data folder was found",
+                        Suggestions = new[] { "Pass its location with --lazer-dir <Folder>" }
+                    };
+
+                    using var library = Lazer.LazerLibrary.Open(game.LazerDataFolder);
+                    var listing = library.CreateListing();
+                    File.WriteAllText(listJson[0], System.Text.Json.JsonSerializer.Serialize(listing));
+                    Console.WriteLine($"Listed {listing.Scores.Count} replays and {listing.Skins.Count} skins from {listing.DataFolder}");
+                    return 0;
+                }
+
                 if (args.Length == 0 || generalHelp.Triggered)
                 {
                     Console.WriteLine("Usage:");
-                    Console.WriteLine("  dotnet run osu-replay-renderer [options...]");
-                    Console.WriteLine("  osu-replay-renderer [options...]");
+                    Console.WriteLine("  osu-replay-renderer --view <Type> <Replay> --record-output <Video.mp4> [options...]");
                     Console.WriteLine();
                     cli.PrintHelp(generalHelp.Triggered, query.Triggered ? query[0] : null);
-                    return;
+                    return 0;
                 }
 
-                if (generalList.Triggered)
-                {
-                    game.ListReplays = true;
-                    game.ListQuery = query.Triggered ? query[0] : null;
-                }
-                else if (listSkins.Triggered)
-                {
-                    game.SkinActionType = SkinAction.List;
-                }
-                else if (!generalView.Triggered) throw new CLIException
-                {
-                    Cause = "General Problem",
-                    DisplayMessage = "--view must be present (except for --list and --list-skins)",
-                    Suggestions = new[] {
-                        "Add --list <Type> <ID/Path> to your command",
-                        "Add --list-skins to your command"
-                    }
-                };
+                // The layout editor plays its own map.
+                if (hudEdit.Triggered)
+                    game.ReplayViewType = "testmap";
                 else
                 {
-                    string path = generalView[1];
-                    bool isValidInteger = long.TryParse(generalView[1], out long id);
-                    bool isValidInt32 = id < int.MaxValue;
-                    bool isValidGuid = Guid.TryParse(generalView[1], out var guid);
+                if (!generalView.Triggered) throw new CLIException
+                {
+                    Cause = "General Problem",
+                    DisplayMessage = "--view must be present",
+                    Suggestions = new[] { "Add --view <Type> <ID/Path> to your command" }
+                };
 
-                    if (
-                        (generalView[0].Equals("local") && !isValidGuid) ||
-                        ((
-                            generalView[0].Equals("auto") ||
-                            generalView[0].Equals("online")
-                        ) && !isValidInteger)
-                    ) throw new CLIException
+                string path = generalView[1];
+                bool isValidInteger = long.TryParse(generalView[1], out long id);
+                bool isValidGuid = Guid.TryParse(generalView[1], out var guid);
+
+                if (
+                    ((generalView[0].Equals("local") || generalView[0].Equals("lazer")) && !isValidGuid) ||
+                    ((generalView[0].Equals("auto") || generalView[0].Equals("online")) && !isValidInteger)
+                ) throw new CLIException
+                {
+                    Cause = "Command-line Arguments (Parsing)",
+                    DisplayMessage = $"Value {generalView[1]} is invaild"
+                };
+
+                switch (generalView[0])
+                {
+                    case "local":
+                        game.ReplayOfflineScoreID = guid;
+                        break;
+
+                    case "auto":
+                        if (id >= int.MaxValue) throw new CLIException
+                        {
+                            Cause = "Command-line Arguments (Parsing)",
+                            DisplayMessage = $"{id} exceed int32 limit (larger than {int.MaxValue})",
+                            Suggestions = new[] { "Keep the number lower than the limit" }
+                        };
+                        game.ReplayAutoBeatmapID = (int)id;
+                        break;
+
+                    case "online": game.ReplayOnlineScoreID = id; break;
+
+                    case "lazer":
+                        if (game.LazerDataFolder == null) throw new CLIException
+                        {
+                            Cause = "osu!lazer",
+                            DisplayMessage = "No osu!lazer data folder was found",
+                            Suggestions = new[] { "Pass its location with --lazer-dir <Folder>" }
+                        };
+                        game.ReplayOfflineScoreID = guid;
+                        break;
+
+                    case "file":
+                        if (!File.Exists(path)) throw new CLIException
+                        {
+                            Cause = "Files",
+                            DisplayMessage = $"{path} doesn't exists"
+                        };
+                        game.ReplayFileLocation = path;
+                        break;
+
+                    default:
+                        throw new CLIException
+                        {
+                            Cause = "Command-line Arguments (Options)",
+                            DisplayMessage = $"Unknown type: {generalView[0]}",
+                            Suggestions = new[] { "Available types: lazer/local/online/file/auto" }
+                        };
+                }
+                game.ReplayViewType = generalView[0];
+                }
+
+                if (importBeatmap.Triggered)
+                {
+                    if (!File.Exists(importBeatmap[0])) throw new CLIException
                     {
-                        Cause = "Command-line Arguments (Parsing)",
-                        DisplayMessage = $"Value {generalView[1]} is invaild"
+                        Cause = "Files",
+                        DisplayMessage = $"{importBeatmap[0]} doesn't exists"
                     };
+                    game.BeatmapImportPath = Path.GetFullPath(importBeatmap[0]);
+                }
 
-                    switch (generalView[0])
+                bool editing = hudEdit.Triggered;
+                game.HudEditMode = editing;
+                game.ShowKeyHistory = !noKeyHistory.Triggered;
+                game.ShowHitErrorBar = !noHitErrorBar.Triggered;
+                game.ShowScorePanel = !noScorePanel.Triggered;
+                game.ResultsSound = !noResultsSound.Triggered;
+
+                FFmpegProgram.Executable = FFmpegProgram.Find(ffmpegPath.Triggered ? ffmpegPath[0] : null);
+                if (!editing && !FFmpegProgram.IsUsable()) throw new CLIException
+                {
+                    Cause = "FFmpeg",
+                    DisplayMessage = $"FFmpeg could not be started ({FFmpegProgram.Executable})",
+                    Suggestions = new[]
                     {
-                        case "local":
-                        case "auto":
-                            if (generalView[0].Equals("local")) game.ReplayOfflineScoreID = guid;
-                            else
-                            {
-                                if (!isValidInt32) throw new CLIException
-                                {
-                                    Cause = "Command-line Arguments (Parsing)",
-                                    DisplayMessage = $"{id} exceed int32 limit (larger than {int.MaxValue})",
-                                    Suggestions = new[] { "Keep the number lower than the limit" }
-                                };
-                                game.ReplayAutoBeatmapID = (int)id;
-                            }
-                            break;
-
-                        case "online": game.ReplayOnlineScoreID = id; break;
-
-                        case "file":
-                            if (!File.Exists(path)) throw new CLIException
-                            {
-                                Cause = "Files",
-                                DisplayMessage = $"{path} doesn't exists"
-                            };
-                            if (File.GetAttributes(path).HasFlag(FileAttributes.Directory)) throw new CLIException
-                            {
-                                Cause = "Files",
-                                DisplayMessage = $"{path} is detected as directory"
-                            };
-                            game.ReplayFileLocation = path;
-                            break;
-
-                        default:
-                            throw new CLIException
-                            {
-                                Cause = "Command-line Arguments (Options)",
-                                DisplayMessage = $"Unknown type: {generalView[0]}",
-                                Suggestions = new[] { "Available types: local/online/file/auto" }
-                            };
+                        "Put ffmpeg.exe next to this program",
+                        "Pass its location with --ffmpeg-path <ffmpeg.exe>"
                     }
-                    game.ReplayViewType = generalView[0];
+                };
+
+                string audioOutput = null;
+
+                if (!editing)
+                {
+                    if (!CLIUtils.AskFileDelete(alwaysYes.Triggered, recordOutput[0])) return 0;
+                    audioOutput = recordAudioOutput.ProcessedParameters.Length > 0 ? recordAudioOutput[0] : (recordOutput[0] + ".wav");
+                    if (!CLIUtils.AskFileDelete(alwaysYes.Triggered, audioOutput)) return 0;
                 }
 
-                if (recordMode.Triggered)
-                {
-                    if (!CLIUtils.AskFileDelete(alwaysYes.Triggered, recordOutput[0])) return;
-                    var audioOutput = recordAudioOutput.ProcessedParameters.Length > 0 ? recordAudioOutput[0] : (recordOutput[0] + ".wav");
-                    if (!CLIUtils.AskFileDelete(alwaysYes.Triggered, audioOutput)) return;
-
-                    int fps = ParseIntOrThrow(recordFPS[0]);
-                    int blending = ParseIntOrThrow(ffmpegFramesBlending[0]);
-                    var recordHost = new ReplayRecordGameHost("osu", fps * blending);
-                    host = recordHost;
-
-                    recordHost.Resolution = new System.Drawing.Size
-                    {
-                        Width = ParseIntOrThrow(recordResolution[0]),
-                        Height = ParseIntOrThrow(recordResolution[1])
-                    };
-                    recordHost.Encoder = new CustomHosts.Record.ExternalFFmpegEncoder()
-                    {
-                        FPS = fps,
-                        Resolution = recordHost.Resolution,
-                        OutputPath = recordOutput[0],
-                        Preset = ffmpegPreset[0],
-                        Encoder = ffmpegVideoEncoder[0],
-                        Bitrate = ffmpegBitrate[0],
-                        UsingJPEG = recordJpegMode.Triggered,
-
-                        // Smoothing options
-                        FramesBlending = blending,
-                        MotionInterpolation = ffmpegMotionInterpolation.Triggered,
-                    };
-                    recordHost.AudioOutput = audioOutput;
-                    
-                    recordHost.Encoder.StartFFmpeg();
-                }
-                else if (headlessMode.Triggered)
-                {
-                    var headlessHost = new ReplayHeadlessGameHost("osu", new HostOptions
-                    {
-                        BindIPC = false
-                    });
-                    if (headlessLoopback.Triggered)
-                    {
-                        headlessHost.AudioInputDevice = ParseIntOrThrow(headlessLoopback[0]);
-                        headlessHost.AudioOutputDevice = ParseIntOrThrow(headlessLoopback[1]);
-                        headlessHost.OutputAudioToFile = headlessLoopback[2];
-                    }
-                    host = headlessHost;
-                }
-                else host = Host.GetSuitableDesktopHost("osu", new HostOptions
-                {
-                    BindIPC = false
-                });
+                game.ResultsScreenSeconds = Math.Max(0, ParseNumberOrThrow(resultsSeconds[0]));
+                game.IntroSeconds = editing ? 0 : Math.Max(0, ParseNumberOrThrow(introSeconds[0]));
+                game.DownloadBackgrounds = !noBackgroundDownload.Triggered;
+                game.HideOverlaysInPlayer = !overrideOverlayOptions.Triggered || ParseBoolOrThrow(overrideOverlayOptions[0]);
 
                 if (applySkin.Triggered)
                 {
@@ -415,29 +546,94 @@ namespace osu_replay_renderer_netcore
                     game.Skin = applySkin[1];
                 }
 
-                // Misc
-                if (overrideOverlayOptions.Triggered) game.HideOverlaysInPlayer = ParseBoolOrThrow(overrideOverlayOptions.ProcessedParameters[0]);
-                else if (recordMode.Triggered) game.HideOverlaysInPlayer = true;
-                else game.HideOverlaysInPlayer = false;
+                // The game's window is never smaller than this, and the video is made of the
+                // window's frames: at a smaller size every frame would be the wrong size and dropped.
+                const int least_width = 640, least_height = 480;
 
-            } catch (CLIException cliException)
+                if (!editing && (ParseIntOrThrow(recordResolution[0]) < least_width || ParseIntOrThrow(recordResolution[1]) < least_height))
+                {
+                    Console.WriteLine($"@error The output resolution {recordResolution[0]}x{recordResolution[1]} is too small: the least is {least_width}x{least_height}.");
+                    return 1;
+                }
+
+                int fps = editing ? 60 : ParseIntOrThrow(recordFPS[0]);
+                int blending = editing ? 1 : Math.Clamp(ParseIntOrThrow(ffmpegFramesBlending[0]), 1, 64);
+                // What an earlier version kept elsewhere is brought over before the game opens it.
+                _ = DataFolder.Path;
+
+                int parent = 0;
+                string segment = editing ? null : ReplayRecordGameHost.ReadSegment(out parent);
+                if (segment != null) ReplayRecordGameHost.FollowParent(parent);
+
+                host = new ReplayRecordGameHost(STORAGE_NAME, fps * blending)
+                {
+                    IsPart = segment != null,
+                    Parts = segment != null ? 1 : int.TryParse(Environment.GetEnvironmentVariable("OSU_RR_PARTS"), out int wanted) ? wanted : 0,
+                    EditMode = editing,
+                    // The editor's window has the video's shape; places are kept as fractions of it.
+                    Resolution = editing
+                        ? new System.Drawing.Size(1280, 720)
+                        : new System.Drawing.Size
+                        {
+                            Width = ParseIntOrThrow(recordResolution[0]),
+                            Height = ParseIntOrThrow(recordResolution[1])
+                        },
+                    AudioOutput = segment != null ? segment + ".f32" : audioOutput,
+                    MusicVolume = ParseNumberOrThrow(musicVolume[0]) / 100,
+                    EffectVolume = ParseNumberOrThrow(effectVolume[0]) / 100
+                };
+                if (!editing) host.Encoder = new CustomHosts.Record.ExternalFFmpegEncoder()
+                {
+                    FPS = fps,
+                    Resolution = host.Resolution,
+                    FinalOutputPath = segment ?? recordOutput[0],
+                    Preset = ffmpegPreset[0],
+                    Encoder = ffmpegVideoEncoder[0],
+                    Bitrate = ffmpegBitrate[0],
+                    UsingJPEG = recordJpegMode.Triggered,
+
+                    // Smoothing options
+                    FramesBlending = blending,
+                    BlendedFrames = ParseIntOrThrow(motionBlurFrames[0]),
+                    MotionInterpolation = ffmpegMotionInterpolation.Triggered,
+
+                    // Frames are blended on the graphics card unless the older way is asked for.
+                    BlendedBeforehand = !recordJpegMode.Triggered && Environment.GetEnvironmentVariable("OSU_RR_CAPTURE") != "classic",
+                };
+
+                // With several parts at once the graphics card's encoder is what holds them up
+                // at its slower settings, unless motion blur leaves it few frames to encode.
+                if (host.Encoder != null && (host.Parts != 1 || host.IsPart) && blending < 4 && host.Encoder.Encoder.Contains("nvenc")
+                    && host.Encoder.Preset is "p2" or "p3" or "p4" or "p5" or "p6" or "p7" or "slow" or "medium" or "fast")
+                {
+                    Console.WriteLine($"Encoder preset {host.Encoder.Preset} would hold up rendering in parts; p1 is used.");
+                    host.Encoder.Preset = "p1";
+                }
+
+                host.Encoder?.StartFFmpeg();
+                host.PrepareParts();
+            }
+            catch (CLIException cliException)
             {
                 Console.WriteLine("Error while processing CLI arguments:");
                 Console.WriteLine($"  Cause:      {cliException.Cause}");
                 Console.WriteLine($"  Message:    {cliException.DisplayMessage}");
-                if (cliException.Suggestions.Length == 0) return;
-                else if (cliException.Suggestions.Length == 1) Console.WriteLine($"  Suggestion: {cliException.Suggestions[0]}");
-                else
+                if (cliException.Suggestions.Length == 1) Console.WriteLine($"  Suggestion: {cliException.Suggestions[0]}");
+                else if (cliException.Suggestions.Length > 1)
                 {
                     Console.WriteLine("  Suggestions:");
                     for (int i = 0; i < cliException.Suggestions.Length; i++) Console.WriteLine("  - " + cliException.Suggestions[i]);
                 }
-                return;
+                return 1;
             }
 
-            if (recordMode.Triggered) game.DecodeAudio = true;
             host.Run(game);
+
+            // Anything that ended the game early (an unknown setting, a missing beatmap) lands here.
+            bool finished = host.Finished || host.EditMode;
+            host.AbortRecording();
             host.Dispose();
+            return finished ? 0 : 2;
         }
 
         static int ParseIntOrThrow(string str)
@@ -446,6 +642,16 @@ namespace osu_replay_renderer_netcore
             {
                 Cause = "Command-line Arguments (Parsing)",
                 DisplayMessage = $"Invalid integer: {str}"
+            };
+            return val;
+        }
+
+        static double ParseNumberOrThrow(string str)
+        {
+            if (!double.TryParse(str, NumberStyles.Float, CultureInfo.InvariantCulture, out double val)) throw new CLIException
+            {
+                Cause = "Command-line Arguments (Parsing)",
+                DisplayMessage = $"Invalid number: {str}"
             };
             return val;
         }
@@ -463,17 +669,6 @@ namespace osu_replay_renderer_netcore
                     Suggestions = new[] { "Allowed values: true/yes/1 or false/no/0" }
                 }
             };
-        }
-
-        /// <summary>
-        /// Determine when to apply Harmony patches. Could decrease start time.
-        /// </summary>
-        /// <param name="args"></param>
-        /// <returns></returns>
-        private static bool ShouldApplyPatch(string[] args)
-        {
-            foreach (var arg in args) if (arg.Equals("--record") || arg.Equals("-R")) return true;
-            return false;
         }
     }
 }

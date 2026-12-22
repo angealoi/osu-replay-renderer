@@ -1,0 +1,1031 @@
+using Microsoft.Win32;
+using osu_replay_renderer_netcore;
+using osu_replay_renderer_netcore.Online;
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace OsuReplayRendererGui
+{
+    public partial class MainWindow : Window
+    {
+        private readonly Renderer renderer = new();
+        private readonly ObservableCollection<ScoreRow> scores = new();
+        private readonly ICollectionView scoresView;
+
+        private UserSettings settings = UserSettings.Load();
+
+        /// <summary>A replay picked from disk instead of the list.</summary>
+        private string? externalReplay;
+
+        /// <summary>The beatmap archive to go with <see cref="externalReplay"/>, when the game's library cannot supply it.</summary>
+        private string? externalBeatmap;
+
+        private readonly SliderEntry dimEntry, blurEntry, cursorEntry, musicEntry, effectEntry;
+
+        private string? lastOutput;
+        private bool cancelled;
+        private readonly List<string> recentLog = new();
+
+        public MainWindow()
+        {
+            InitializeComponent();
+
+            scoresView = CollectionViewSource.GetDefaultView(scores);
+            scoresView.Filter = row => filter((ScoreRow)row);
+            ScoreGrid.ItemsSource = scoresView;
+
+            ResolutionBox.ItemsSource = new[]
+            {
+                new Choice<(int, int)>("1280 x 720 (HD)", (1280, 720)),
+                new Choice<(int, int)>("1920 x 1080 (FHD)", (1920, 1080)),
+                new Choice<(int, int)>("2560 x 1440 (QHD)", (2560, 1440)),
+                new Choice<(int, int)>("3840 x 2160 (4K)", (3840, 2160))
+            };
+
+            FpsBox.ItemsSource = new[]
+            {
+                new Choice<int>("30 fps", 30),
+                new Choice<int>("60 fps", 60),
+                new Choice<int>("120 fps", 120)
+            };
+
+            // Each encoder has its own names for speed presets.
+            EncoderBox.ItemsSource = new[]
+            {
+                new Choice<(string, string)>("CPU (libx264)", ("libx264", "fast")),
+                new Choice<(string, string)>("NVIDIA (h264_nvenc)", ("h264_nvenc", "p5")),
+                new Choice<(string, string)>("Intel (h264_qsv)", ("h264_qsv", "medium")),
+                new Choice<(string, string)>("AMD (h264_amf)", ("h264_amf", "balanced")),
+                new Choice<(string, string)>("CPU HEVC (libx265)", ("libx265", "fast")),
+                new Choice<(string, string)>("NVIDIA HEVC (hevc_nvenc)", ("hevc_nvenc", "p5")),
+                new Choice<(string, string)>("NVIDIA AV1 (av1_nvenc)", ("av1_nvenc", "p5"))
+            };
+
+            QualityBox.ItemsSource = new[]
+            {
+                new Choice<string>("보통 (12 Mbps)", "12M"),
+                new Choice<string>("높음 (24 Mbps)", "24M"),
+                new Choice<string>("매우 높음 (50 Mbps)", "50M"),
+                // Added after the others so that a choice saved by its place stays the same.
+                new Choice<string>("낮음 (5 Mbps)", "5M"),
+                new Choice<string>("작은 파일 (2 Mbps)", "2M"),
+                new Choice<string>("더 작은 파일 (1.5 Mbps)", "1500k"),
+                new Choice<string>("가장 작은 파일 (1 Mbps, AV1 권장)", "1M")
+            };
+
+            // How many frames are drawn, and blended, for each frame of the video.
+            MotionBlurBox.ItemsSource = new[]
+            {
+                new Choice<int>("끔", 1),
+                new Choice<int>("2배", 2),
+                new Choice<int>("4배", 4),
+                new Choice<int>("8배", 8),
+                new Choice<int>("16배", 16),
+                new Choice<int>("32배", 32)
+            };
+
+            RulesetBox.ItemsSource = new[]
+            {
+                new Choice<string?>("모든 룰셋", null),
+                new Choice<string?>("osu!", "osu"),
+                new Choice<string?>("taiko", "taiko"),
+                new Choice<string?>("catch", "fruits"),
+                new Choice<string?>("mania", "mania")
+            };
+
+            ResolutionBox.SelectedIndex = clamp(settings.Resolution, ResolutionBox);
+            FpsBox.SelectedIndex = clamp(settings.Fps, FpsBox);
+            EncoderBox.SelectedIndex = clamp(settings.Encoder, EncoderBox);
+            QualityBox.SelectedIndex = clamp(settings.Quality, QualityBox);
+            RulesetBox.SelectedIndex = 0;
+            OutputFolderBox.Text = settings.OutputFolder;
+            ApiClientIdBox.Text = settings.ApiClientId ?? "";
+            ApiClientSecretBox.Password = settings.GetApiClientSecret();
+
+            IntroBox.ItemsSource = new[]
+            {
+                new Choice<int>("넣지 않음", 0),
+                new Choice<int>("2초", 2),
+                new Choice<int>("3초", 3),
+                new Choice<int>("5초", 5)
+            };
+
+            ResultsBox.ItemsSource = new[]
+            {
+                new Choice<int>("넣지 않음", 0),
+                new Choice<int>("3초", 3),
+                new Choice<int>("5초", 5),
+                new Choice<int>("10초", 10)
+            };
+
+            MotionBlurBox.SelectedItem = MotionBlurBox.Items.Cast<Choice<int>>().FirstOrDefault(c => c.Value == settings.MotionBlur) ?? MotionBlurBox.Items[0];
+
+            dimEntry = new SliderEntry(DimSlider, 0);
+            blurEntry = new SliderEntry(BlurSlider, 0);
+            cursorEntry = new SliderEntry(CursorSlider, 2);
+            musicEntry = new SliderEntry(MusicSlider, 0);
+            effectEntry = new SliderEntry(EffectSlider, 0);
+
+            showGameSettings(settings.Game);
+            showFFmpeg();
+
+            renderer.Log += line => Dispatcher.BeginInvoke(() => rememberLog(line));
+            renderer.Stage += stage => Dispatcher.BeginInvoke(() => StatusText.Text = translateStage(stage));
+            renderer.Progress += (done, total) => Dispatcher.BeginInvoke(() => showProgress(done, total));
+
+            Loaded += async (_, _) =>
+            {
+                await refreshLibraryAsync();
+                await runDiagnosticsAsync();
+            };
+            Closing += (_, _) =>
+            {
+                renderer.Cancel();
+                saveSettings();
+            };
+        }
+
+        private static int clamp(int index, ComboBox box) => Math.Clamp(index, 0, box.Items.Count - 1);
+
+        #region Library
+
+        private async Task refreshLibraryAsync()
+        {
+            setBusy(true, "osu!lazer 라이브러리를 읽는 중...");
+            EmptyText.Visibility = Visibility.Collapsed;
+
+            try
+            {
+                LibraryListing listing = await renderer.ListLibraryAsync(settings.LazerFolder);
+
+                LazerFolderBox.Text = listing.DataFolder;
+
+                scores.Clear();
+                foreach (ScoreRow row in listing.Scores) scores.Add(row);
+
+                var skins = new List<SkinChoice> { new() { Id = Guid.Empty, Name = "(기본 스킨)" } };
+                skins.AddRange(listing.Skins.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase));
+                SkinBox.ItemsSource = skins;
+                SkinBox.SelectedItem = skins.FirstOrDefault(s => s.Id == settings.Skin) ?? skins[0];
+
+                if (scores.Count == 0) showEmpty("저장된 리플레이가 없습니다.\nosu!lazer에서 플레이한 뒤 새로고침을 눌러 주세요.");
+
+                setBusy(false, "준비됨");
+            }
+            catch (Exception e)
+            {
+                scores.Clear();
+                LazerFolderBox.Text = settings.LazerFolder ?? "";
+                showEmpty("osu!lazer 라이브러리를 읽지 못했습니다.\n'찾아보기'로 osu!lazer 데이터 폴더(client.realm이 있는 폴더)를 지정하거나, 리플레이 파일을 직접 열어 주세요.");
+                setBusy(false, "라이브러리를 읽지 못했습니다: " + firstLine(e.Message));
+            }
+
+            updateCount();
+            updateSelection();
+        }
+
+        private void showEmpty(string message)
+        {
+            EmptyText.Text = message;
+            EmptyText.Visibility = Visibility.Visible;
+        }
+
+        private bool filter(ScoreRow row)
+        {
+            string? ruleset = (RulesetBox.SelectedItem as Choice<string?>)?.Value;
+            if (ruleset != null && row.Ruleset != ruleset) return false;
+
+            return row.Matches(SearchBox.Text);
+        }
+
+        private void updateCount() => CountText.Text = $"{scoresView.Cast<object>().Count()} / {scores.Count}개";
+
+        private void Filter_Changed(object sender, RoutedEventArgs e)
+        {
+            // Raised while the window is still being built.
+            if (scoresView == null) return;
+
+            scoresView.Refresh();
+            updateCount();
+        }
+
+        private async void Refresh_Click(object sender, RoutedEventArgs e) => await refreshLibraryAsync();
+
+        private async void BrowseLazer_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new OpenFolderDialog { Title = "osu!lazer 데이터 폴더 선택 (client.realm이 있는 폴더)" };
+            if (dialog.ShowDialog(this) != true) return;
+
+            settings.LazerFolder = dialog.FolderName;
+            await refreshLibraryAsync();
+        }
+
+        #endregion
+
+        #region Selection
+
+        private void ScoreGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (ScoreGrid.SelectedItem != null)
+            {
+                externalReplay = null;
+                externalBeatmap = null;
+            }
+
+            updateSelection();
+        }
+
+        private void updateSelection()
+        {
+            if (externalReplay != null)
+                SelectionText.Text = "파일: " + Path.GetFileName(externalReplay) + (externalBeatmap != null ? "  ·  비트맵: " + Path.GetFileName(externalBeatmap) : "");
+            else if (ScoreGrid.SelectedItem is ScoreRow row)
+                SelectionText.Text = $"{row.Song}  ·  {row.Player} · {row.ModsText} · {row.Rank} · {row.AccuracyText} · {row.ComboText}";
+            else
+                SelectionText.Text = "목록에서 리플레이를 선택하세요.";
+
+            RenderButton.IsEnabled = !renderer.IsRunning && (externalReplay != null || ScoreGrid.SelectedItem != null);
+        }
+
+        private void OpenReplayFile_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new OpenFileDialog { Title = "리플레이 파일 선택", Filter = "osu! 리플레이 (*.osr)|*.osr" };
+            if (dialog.ShowDialog(this) != true) return;
+
+            string? beatmap = null;
+
+            // Without the game's library there is nowhere to get the beatmap from.
+            if (string.IsNullOrEmpty(LazerFolderBox.Text))
+            {
+                var beatmapDialog = new OpenFileDialog { Title = "이 리플레이의 비트맵 파일 선택", Filter = "osu! 비트맵 (*.osz)|*.osz" };
+                if (beatmapDialog.ShowDialog(this) != true) return;
+
+                beatmap = beatmapDialog.FileName;
+            }
+
+            ScoreGrid.SelectedItem = null;
+            externalReplay = dialog.FileName;
+            externalBeatmap = beatmap;
+            updateSelection();
+        }
+
+        private void ScoreGrid_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+        {
+            if (RenderButton.IsEnabled && ScoreGrid.SelectedItem != null) Render_Click(sender, e);
+        }
+
+        #endregion
+
+        #region Rendering
+
+        private async void Render_Click(object sender, RoutedEventArgs e) => await renderSelectedAsync();
+
+        private async void EditHudLayout_Click(object sender, RoutedEventArgs e)
+        {
+            await renderSelectedAsync(editHudLayout: true);
+        }
+
+        private void ResetHudLayout_Click(object sender, RoutedEventArgs e)
+        {
+            if (renderer.IsRunning) return;
+
+            try
+            {
+                // The renderer keeps the layout in this file; without it the usual places are used.
+                File.Delete(osu_replay_renderer_netcore.HUD.HudLayout.FilePath);
+                StatusText.Text = "HUD를 기본 위치로 되돌렸습니다.";
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "HUD 배치를 되돌릴 수 없습니다.\n" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        /// <param name="editHudLayout">
+        /// Play the replay in a window to move the HUD pieces about on, instead of making a video.
+        /// </param>
+        private async Task renderSelectedAsync(bool editHudLayout = false)
+        {
+            if (renderer.IsRunning) return;
+
+            var row = ScoreGrid.SelectedItem as ScoreRow;
+            if (!editHudLayout && externalReplay == null && row == null) return;
+
+            string folder = OutputFolderBox.Text.Trim();
+
+            try
+            {
+                Directory.CreateDirectory(folder);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "저장 폴더를 만들 수 없습니다.\n" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            string name = editHudLayout ? "hud" : externalReplay != null
+                ? Path.GetFileNameWithoutExtension(externalReplay)
+                : $"{row!.Player} - {row.Artist} - {row.Title} [{row.Difficulty}]" + (row.Mods.Length > 0 ? " +" + string.Concat(row.Mods) : "");
+            string output = uniquePath(folder, sanitise(name), ".mp4");
+
+            var resolution = ((Choice<(int width, int height)>)ResolutionBox.SelectedItem).Value;
+            var encoder = ((Choice<(string name, string preset)>)EncoderBox.SelectedItem).Value;
+
+            var arguments = new List<string> { "--yes" };
+            arguments.AddRange(editHudLayout ? new[] { "--hud-edit" } : new[] { "--record-output", output });
+
+            if (editHudLayout)
+            {
+                // The editor plays its own test map.
+            }
+            else if (externalReplay != null)
+            {
+                arguments.AddRange(new[] { "--view", "file", externalReplay });
+                if (externalBeatmap != null) arguments.AddRange(new[] { "--beatmap", externalBeatmap });
+            }
+            else
+                arguments.AddRange(new[] { "--view", "lazer", row!.Id.ToString() });
+
+            arguments.AddRange(new[]
+            {
+                "--record-resolution", resolution.width.ToString(), resolution.height.ToString(),
+                "--record-fps", ((Choice<int>)FpsBox.SelectedItem).Value.ToString(),
+                "--ffmpeg-encoder", encoder.name,
+                "--ffmpeg-preset", encoder.preset,
+                "--ffmpeg-bitrate", ((Choice<string>)QualityBox.SelectedItem).Value
+            });
+
+            if (motionBlur() > 1) arguments.AddRange(new[] { "--motion-blur", motionBlur().ToString() });
+
+            if (SkinBox.SelectedItem is SkinChoice skin && skin.Id != Guid.Empty)
+                arguments.AddRange(new[] { "--skin", "lazer", skin.Id.ToString() });
+
+            if (!string.IsNullOrEmpty(LazerFolderBox.Text))
+                arguments.AddRange(new[] { "--lazer-dir", LazerFolderBox.Text });
+
+            if (!editHudLayout && !FFmpegProgram.IsUsable())
+            {
+                MessageBox.Show(this, "FFmpeg를 찾을 수 없습니다.\n\n'출력' 탭의 FFmpeg 항목에서 ffmpeg.exe를 지정하거나, ffmpeg.exe를 이 프로그램과 같은 폴더에 넣어 주세요.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            if (!string.IsNullOrEmpty(settings.FFmpegPath)) arguments.AddRange(new[] { "--ffmpeg-path", settings.FFmpegPath });
+
+            GameSettings game = readGameSettings();
+            string number(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+
+            // Every setting is sent every time: the renderer remembers the previous run's values otherwise.
+            foreach (var (setting, value) in new[]
+            {
+                ("DimLevel", number(game.Dim / 100)),
+                ("BlurLevel", number(game.Blur / 100)),
+                ("GameplayCursorSize", number(game.CursorSize)),
+                ("AutoCursorSize", "false"),
+                ("HUDVisibilityMode", game.Hud ? "Always" : "Never"),
+                ("GameplayLeaderboard", game.Leaderboard.ToString()),
+                ("HitLighting", game.HitLighting.ToString()),
+                ("ShowStoryboard", game.Storyboard.ToString()),
+                ("BeatmapSkins", game.BeatmapSkins.ToString()),
+                ("BeatmapColours", game.BeatmapColours.ToString()),
+                ("FadePlayfieldWhenHealthLow", game.FadeOnLowHealth.ToString()),
+                ("LightenDuringBreaks", game.LightenDuringBreaks.ToString()),
+                ("BeatmapHitsounds", game.BeatmapHitsounds.ToString())
+            })
+                arguments.AddRange(new[] { "--setting", setting, value });
+
+            // The osu! ruleset's own settings. Other rulesets pass over the ones they do not have.
+            foreach (var (setting, value) in new[]
+            {
+                ("SnakingInSliders", game.SnakingIn.ToString()),
+                ("SnakingOutSliders", game.SnakingOut.ToString()),
+                ("HitAnimations", game.HitAnimations.ToString()),
+            })
+                arguments.AddRange(new[] { "--ruleset-setting", setting, value });
+
+            arguments.AddRange(new[]
+            {
+                "--volume-music", number(game.MusicVolume),
+                "--volume-effects", number(game.EffectVolume),
+                "--results-seconds", game.ResultsSeconds.ToString(),
+                "--intro-seconds", game.IntroSeconds.ToString()
+            });
+
+            if (!game.DownloadBackgrounds) arguments.Add("--no-background-download");
+            if (!game.KeyHistory) arguments.Add("--no-key-history");
+            if (!game.HitErrorBar) arguments.Add("--no-hit-error-bar");
+            if (!game.ScorePanel) arguments.Add("--no-score-panel");
+            if (!game.ResultsSound) arguments.Add("--no-results-sound");
+            renderer.Environment_["OSU_RR_PARTS"] = game.Parts ? "0" : "1";
+
+            saveSettings();
+            recentLog.Clear();
+            cancelled = false;
+            RenderProgress.Value = 0;
+            setBusy(true, editHudLayout ? "HUD 배치 편집 창을 여는 중..." : "렌더러를 시작하는 중...");
+            CancelButton.IsEnabled = true;
+
+            string? finished = null;
+            string? failure = null;
+
+            try
+            {
+                applyApiCredentials();
+                finished = await renderer.RenderAsync(arguments);
+            }
+            catch (Exception ex)
+            {
+                failure = ex.Message;
+            }
+
+            CancelButton.IsEnabled = false;
+
+            if (editHudLayout)
+            {
+                RenderProgress.Value = 0;
+                setBusy(false, failure == null ? "HUD 배치를 저장했습니다." : "HUD 배치 편집 창을 열지 못했습니다.");
+                if (failure != null) MessageBox.Show(this, "HUD 배치 편집 창을 열지 못했습니다.\n\n" + failure, Title, MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+
+            if (finished == null) removeLeftovers(output);
+
+            if (finished != null)
+            {
+                lastOutput = finished;
+                RenderProgress.Value = 1;
+                setBusy(false, "완료: " + finished);
+            }
+            else if (cancelled)
+            {
+                RenderProgress.Value = 0;
+                setBusy(false, "취소됨");
+            }
+            else
+            {
+                RenderProgress.Value = 0;
+                setBusy(false, "렌더링에 실패했습니다.");
+
+                string detail = failure ?? string.Join(Environment.NewLine, recentLog.TakeLast(12));
+                MessageBox.Show(this, "렌더링에 실패했습니다.\n\n" + detail, Title, MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        /// <summary>
+        /// A render that was cancelled or failed leaves its half-written working files
+        /// next to where the video would have been.
+        /// </summary>
+        private static void removeLeftovers(string output)
+        {
+            string video = Path.ChangeExtension(output, null) + ".video" + Path.GetExtension(output);
+
+            foreach (string file in new[] { video, output + ".wav" })
+            {
+                try
+                {
+                    File.Delete(file);
+                }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+                {
+                    // Still held by a program that is shutting down; not worth bothering the user about.
+                }
+            }
+        }
+
+        private int motionBlur() => (MotionBlurBox.SelectedItem as Choice<int>)?.Value ?? 1;
+
+        private void Cancel_Click(object sender, RoutedEventArgs e)
+        {
+            cancelled = true;
+            renderer.Cancel();
+        }
+
+        private void showProgress(long done, long total)
+        {
+            if (total <= 0) return;
+
+            // The total is an estimate; never claim completion before the renderer does.
+            double fraction = Math.Min(0.99, (double)done / total);
+            RenderProgress.Value = fraction;
+            StatusText.Text = $"렌더링 중... {fraction * 100:F0}% ({done:N0} 프레임)";
+        }
+
+        private void rememberLog(string line)
+        {
+            // FFmpeg and the game both log heavily; only the tail is ever shown.
+            recentLog.Add(line);
+            if (recentLog.Count > 200) recentLog.RemoveRange(0, 100);
+        }
+
+        private static string translateStage(string stage) => stage switch
+        {
+            "Importing beatmap" => "비트맵을 가져오는 중...",
+            "Importing skin" => "스킨을 가져오는 중...",
+            "Loading" => "게임을 불러오는 중...",
+            "Rendering" => "렌더링 중...",
+            "Finishing video" => "영상 인코딩을 마무리하는 중...",
+            "Mixing audio" => "오디오를 합성하는 중...",
+            "Combining video and audio" => "영상과 오디오를 합치는 중...",
+            _ => stage
+        };
+
+        #endregion
+
+        #region Output
+
+        private void BrowseOutput_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new OpenFolderDialog { Title = "영상을 저장할 폴더 선택" };
+            if (Directory.Exists(OutputFolderBox.Text)) dialog.InitialDirectory = OutputFolderBox.Text;
+            if (dialog.ShowDialog(this) == true) OutputFolderBox.Text = dialog.FolderName;
+        }
+
+        private void OpenOutput_Click(object sender, RoutedEventArgs e)
+        {
+            // Point at the finished file when there is one, otherwise just open the folder.
+            if (lastOutput != null && File.Exists(lastOutput))
+            {
+                Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { "/select,", lastOutput } });
+                return;
+            }
+
+            string folder = OutputFolderBox.Text.Trim();
+            if (Directory.Exists(folder)) Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { folder } });
+        }
+
+        private static string sanitise(string name)
+        {
+            foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
+
+            name = name.Trim().TrimEnd('.');
+            if (name.Length > 150) name = name[..150].Trim();
+            return name.Length == 0 ? "replay" : name;
+        }
+
+        private static string uniquePath(string folder, string name, string extension)
+        {
+            string path = Path.Combine(folder, name + extension);
+            for (int i = 2; File.Exists(path); i++) path = Path.Combine(folder, $"{name} ({i}){extension}");
+            return path;
+        }
+
+        #endregion
+
+        #region Game settings
+
+        private void showGameSettings(GameSettings game)
+        {
+            DimSlider.Value = game.Dim;
+            BlurSlider.Value = game.Blur;
+            CursorSlider.Value = game.CursorSize;
+            MusicSlider.Value = game.MusicVolume;
+            EffectSlider.Value = game.EffectVolume;
+            IntroBox.SelectedItem = IntroBox.Items.Cast<Choice<int>>().FirstOrDefault(c => c.Value == game.IntroSeconds) ?? IntroBox.Items[1];
+            ResultsBox.SelectedItem = ResultsBox.Items.Cast<Choice<int>>().FirstOrDefault(c => c.Value == game.ResultsSeconds) ?? ResultsBox.Items[2];
+            ResultsSoundCheck.IsChecked = game.ResultsSound;
+            PartsCheck.IsChecked = game.Parts;
+            HudCheck.IsChecked = game.Hud;
+            LeaderboardCheck.IsChecked = game.Leaderboard;
+            HitLightingCheck.IsChecked = game.HitLighting;
+            DownloadBackgroundCheck.IsChecked = game.DownloadBackgrounds;
+            StoryboardCheck.IsChecked = game.Storyboard;
+            BeatmapSkinCheck.IsChecked = game.BeatmapSkins;
+            BeatmapColoursCheck.IsChecked = game.BeatmapColours;
+            BeatmapHitsoundsCheck.IsChecked = game.BeatmapHitsounds;
+            SnakingInCheck.IsChecked = game.SnakingIn;
+            SnakingOutCheck.IsChecked = game.SnakingOut;
+            HitAnimationsCheck.IsChecked = game.HitAnimations;
+            KeyHistoryCheck.IsChecked = game.KeyHistory;
+            HitErrorBarCheck.IsChecked = game.HitErrorBar;
+            ScorePanelCheck.IsChecked = game.ScorePanel;
+            FadeOnLowHealthCheck.IsChecked = game.FadeOnLowHealth;
+            LightenDuringBreaksCheck.IsChecked = game.LightenDuringBreaks;
+        }
+
+        private GameSettings readGameSettings() => new()
+        {
+            Dim = Math.Round(DimSlider.Value),
+            Blur = Math.Round(BlurSlider.Value),
+            CursorSize = Math.Round(CursorSlider.Value, 2),
+            MusicVolume = Math.Round(MusicSlider.Value),
+            EffectVolume = Math.Round(EffectSlider.Value),
+            IntroSeconds = (IntroBox.SelectedItem as Choice<int>)?.Value ?? 2,
+            ResultsSeconds = (ResultsBox.SelectedItem as Choice<int>)?.Value ?? 5,
+            Hud = HudCheck.IsChecked == true,
+            Leaderboard = LeaderboardCheck.IsChecked == true,
+            HitLighting = HitLightingCheck.IsChecked == true,
+            DownloadBackgrounds = DownloadBackgroundCheck.IsChecked == true,
+            Storyboard = StoryboardCheck.IsChecked == true,
+            BeatmapSkins = BeatmapSkinCheck.IsChecked == true,
+            BeatmapColours = BeatmapColoursCheck.IsChecked == true,
+            BeatmapHitsounds = BeatmapHitsoundsCheck.IsChecked == true,
+            SnakingIn = SnakingInCheck.IsChecked == true,
+            SnakingOut = SnakingOutCheck.IsChecked == true,
+            HitAnimations = HitAnimationsCheck.IsChecked == true,
+            KeyHistory = KeyHistoryCheck.IsChecked == true,
+            HitErrorBar = HitErrorBarCheck.IsChecked == true,
+            ScorePanel = ScorePanelCheck.IsChecked == true,
+            ResultsSound = ResultsSoundCheck.IsChecked == true,
+            Parts = PartsCheck.IsChecked == true,
+            FadeOnLowHealth = FadeOnLowHealthCheck.IsChecked == true,
+            LightenDuringBreaks = LightenDuringBreaksCheck.IsChecked == true,
+        };
+
+        private void ResetGameSettings_Click(object sender, RoutedEventArgs e) => showGameSettings(new GameSettings());
+
+        #endregion
+
+        #region osu! API
+
+        /// <summary>Hand the API application to the renderer, or take it away when the fields are empty.</summary>
+        private void applyApiCredentials()
+        {
+            renderer.Environment_[OsuApi.CLIENT_ID_VARIABLE] = ApiClientIdBox.Text.Trim();
+            renderer.Environment_[OsuApi.CLIENT_SECRET_VARIABLE] = ApiClientSecretBox.Password.Trim();
+        }
+
+        private async void TestApi_Click(object sender, RoutedEventArgs e)
+        {
+            string id = ApiClientIdBox.Text.Trim();
+            string secret = ApiClientSecretBox.Password.Trim();
+
+            ApiStatusText.Visibility = Visibility.Visible;
+
+            if (id.Length == 0 || secret.Length == 0)
+            {
+                ApiStatusText.Text = "Client ID와 Client Secret을 모두 입력해 주세요.";
+                return;
+            }
+
+            ApiStatusText.Text = "확인하는 중…";
+
+            try
+            {
+                // Any public request will do: it only succeeds once osu! has accepted the application.
+                string name = await Task.Run(() =>
+                {
+                    using var api = new OsuApi(id, secret);
+                    return api.LookupUser("peppy", "osu")?.Username;
+                });
+
+                ApiStatusText.Text = name != null ? "연결되었습니다." : "연결은 되었지만 응답이 예상과 다릅니다.";
+            }
+            catch (Exception error)
+            {
+                ApiStatusText.Text = "연결하지 못했습니다: " + error.Message;
+            }
+        }
+
+        #endregion
+
+        #region FFmpeg
+
+        private void showFFmpeg()
+        {
+            FFmpegProgram.Executable = FFmpegProgram.Find(settings.FFmpegPath);
+
+            if (!FFmpegProgram.IsUsable())
+                FFmpegBox.Text = "찾을 수 없음 - 직접 지정해 주세요";
+            else
+                FFmpegBox.Text = Path.IsPathRooted(FFmpegProgram.Executable) ? FFmpegProgram.Executable : "자동 (시스템에 설치된 것 사용)";
+        }
+
+        private void BrowseFFmpeg_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new OpenFileDialog { Title = "ffmpeg.exe 선택", Filter = "FFmpeg (ffmpeg.exe)|ffmpeg.exe|실행 파일 (*.exe)|*.exe" };
+            if (dialog.ShowDialog(this) != true) return;
+
+            settings.FFmpegPath = dialog.FileName;
+            showFFmpeg();
+        }
+
+        #endregion
+
+        private void setBusy(bool busy, string status)
+        {
+            StatusText.Text = status;
+            RefreshButton.IsEnabled = !busy;
+            BrowseLazerButton.IsEnabled = !busy;
+            OpenFileButton.IsEnabled = !busy;
+            updateSelection();
+            if (busy) RenderButton.IsEnabled = false;
+        }
+
+        private static string firstLine(string text) => text.Split('\n')[0].Trim();
+
+        private void saveSettings()
+        {
+            settings.Resolution = ResolutionBox.SelectedIndex;
+            settings.Fps = FpsBox.SelectedIndex;
+            settings.Encoder = EncoderBox.SelectedIndex;
+            settings.Quality = QualityBox.SelectedIndex;
+            settings.MotionBlur = motionBlur();
+            settings.OutputFolder = OutputFolderBox.Text.Trim();
+            settings.ApiClientId = ApiClientIdBox.Text.Trim();
+            settings.SetApiClientSecret(ApiClientSecretBox.Password.Trim());
+            if (SkinBox.SelectedItem is SkinChoice skin) settings.Skin = skin.Id;
+            settings.Game = readGameSettings();
+            settings.Save();
+        }
+
+        #region Diagnostics
+
+        /// <summary>
+        /// Lets the window be checked without anyone clicking through it.
+        ///   OSU_RR_GUI_SNAPSHOT   = file to save a picture of the window to
+        ///   OSU_RR_GUI_AUTORENDER = text; the first listed replay containing it is rendered
+        ///   OSU_RR_GUI_TAB        = index of the settings tab to show in the picture
+        /// When either is set the window closes itself afterwards.
+        /// </summary>
+        private async Task runDiagnosticsAsync()
+        {
+            string? snapshot = Environment.GetEnvironmentVariable("OSU_RR_GUI_SNAPSHOT");
+            string? autoRender = Environment.GetEnvironmentVariable("OSU_RR_GUI_AUTORENDER");
+            if (string.IsNullOrEmpty(snapshot) && string.IsNullOrEmpty(autoRender)) return;
+
+            if (!string.IsNullOrEmpty(autoRender))
+            {
+                ScoreRow? match = scores.FirstOrDefault(s => s.Song.Contains(autoRender, StringComparison.OrdinalIgnoreCase));
+
+                if (match != null)
+                {
+                    ScoreGrid.SelectedItem = match;
+                    ScoreGrid.ScrollIntoView(match);
+                    await renderSelectedAsync();
+                }
+                else
+                    StatusText.Text = "자동 렌더링 대상을 찾지 못했습니다: " + autoRender;
+            }
+
+            // "OSU_RR_GUI_TYPE": type a value into two sliders, leaving the first one open.
+            if (Environment.GetEnvironmentVariable("OSU_RR_GUI_TYPE") is { Length: > 0 } typed)
+            {
+                cursorEntry.Begin();
+                cursorEntry.Box.Text = typed;
+                cursorEntry.End(true);
+
+                dimEntry.Begin();
+                dimEntry.Box.Text = typed;
+            }
+
+            if (!string.IsNullOrEmpty(snapshot))
+            {
+                if (int.TryParse(Environment.GetEnvironmentVariable("OSU_RR_GUI_TAB"), out int tab)) SettingsTabs.SelectedIndex = tab;
+
+                // "OSU_RR_GUI_SCROLL": show the bottom of the settings page instead of its top.
+                if (Environment.GetEnvironmentVariable("OSU_RR_GUI_SCROLL") != null)
+                {
+                    await Task.Delay(200);
+                    SettingsScroll.ScrollToEnd();
+                }
+
+                await Task.Delay(500);
+                saveSnapshot(snapshot);
+            }
+
+            Close();
+        }
+
+        private void saveSnapshot(string path)
+        {
+            // Capture the whole client area, so the picture shows the margins as they really are.
+            var root = (FrameworkElement)Content;
+            double width = root.ActualWidth + root.Margin.Left + root.Margin.Right;
+            double height = root.ActualHeight + root.Margin.Top + root.Margin.Bottom;
+            var bitmap = new RenderTargetBitmap((int)width, (int)height, 96, 96, PixelFormats.Pbgra32);
+
+            // The dark theme draws the window background outside the visual tree, so paint a stand-in first.
+            var picture = new DrawingVisual();
+            using (DrawingContext context = picture.RenderOpen())
+            {
+                context.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x20, 0x20, 0x20)), null, new Rect(0, 0, width, height));
+                context.DrawRectangle(new VisualBrush(root) { Stretch = Stretch.None }, null, new Rect(root.Margin.Left, root.Margin.Top, root.ActualWidth, root.ActualHeight));
+            }
+
+            bitmap.Render(picture);
+
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using FileStream stream = File.Create(path);
+            encoder.Save(stream);
+        }
+
+        #endregion
+    }
+
+    /// <summary>
+    /// Lets a slider's value be typed: Ctrl+click swaps the slider for a text box,
+    /// Enter (or clicking elsewhere) applies what was typed and Escape discards it.
+    /// </summary>
+    public class SliderEntry
+    {
+        public TextBox Box { get; } = new() { Visibility = Visibility.Collapsed, VerticalContentAlignment = VerticalAlignment.Center };
+
+        private readonly Slider slider;
+        private readonly int decimals;
+
+        public SliderEntry(Slider slider, int decimals)
+        {
+            this.slider = slider;
+            this.decimals = decimals;
+
+            // Put the text box in the slider's place, on top of it.
+            var parent = (Panel)slider.Parent;
+            int index = parent.Children.IndexOf(slider);
+            parent.Children.RemoveAt(index);
+
+            var holder = new Grid();
+            holder.Children.Add(slider);
+            holder.Children.Add(Box);
+            parent.Children.Insert(index, holder);
+
+            slider.ToolTip = "Ctrl+클릭: 숫자 직접 입력";
+
+            slider.PreviewMouseLeftButtonDown += (_, e) =>
+            {
+                if ((Keyboard.Modifiers & ModifierKeys.Control) == 0) return;
+
+                e.Handled = true;
+                Begin();
+            };
+
+            Box.KeyDown += (_, e) =>
+            {
+                if (e.Key == Key.Enter) End(true);
+                else if (e.Key == Key.Escape) End(false);
+                else return;
+
+                e.Handled = true;
+            };
+
+            Box.LostKeyboardFocus += (_, _) => End(true);
+        }
+
+        public void Begin()
+        {
+            Box.Text = slider.Value.ToString("F" + decimals, CultureInfo.InvariantCulture);
+            slider.Visibility = Visibility.Hidden;
+            Box.Visibility = Visibility.Visible;
+
+            // Focus only sticks once the click that got us here has been dealt with.
+            Box.Dispatcher.BeginInvoke(() =>
+            {
+                Box.Focus();
+                Box.SelectAll();
+            });
+        }
+
+        public void End(bool apply)
+        {
+            if (Box.Visibility != Visibility.Visible) return;
+
+            Box.Visibility = Visibility.Collapsed;
+            slider.Visibility = Visibility.Visible;
+
+            if (!apply) return;
+
+            // Accept "35", "35%", "1,5" and "1.5배" alike; anything else leaves the value alone.
+            string text = Box.Text.Trim().TrimEnd('%', '배').Trim().Replace(',', '.');
+            if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) && !double.IsNaN(value))
+                slider.Value = Math.Round(Math.Clamp(value, slider.Minimum, slider.Maximum), decimals);
+        }
+    }
+
+    /// <summary>
+    /// How the game itself looks and sounds in the video. Defaults match osu!lazer's own.
+    /// </summary>
+    public class GameSettings
+    {
+        public double Dim { get; set; } = 70;
+        public double Blur { get; set; }
+        public double CursorSize { get; set; } = 1;
+        public double MusicVolume { get; set; } = 100;
+        public double EffectVolume { get; set; } = 100;
+        public int IntroSeconds { get; set; } = 2;
+        public int ResultsSeconds { get; set; } = 5;
+        public bool Hud { get; set; } = true;
+        public bool Leaderboard { get; set; } = true;
+        public bool HitLighting { get; set; } = true;
+        public bool DownloadBackgrounds { get; set; } = true;
+        public bool Storyboard { get; set; } = true;
+        public bool BeatmapSkins { get; set; } = true;
+        public bool BeatmapColours { get; set; } = true;
+        public bool BeatmapHitsounds { get; set; } = true;
+        public bool SnakingIn { get; set; } = true;
+        public bool SnakingOut { get; set; } = true;
+        public bool HitAnimations { get; set; } = true;
+        public bool KeyHistory { get; set; } = true;
+        public bool HitErrorBar { get; set; } = true;
+        public bool ScorePanel { get; set; } = true;
+        public bool ResultsSound { get; set; } = true;
+
+        /// <summary>Render the video in several stretches at once.</summary>
+        public bool Parts { get; set; } = true;
+        public bool FadeOnLowHealth { get; set; } = true;
+        public bool LightenDuringBreaks { get; set; } = true;
+    }
+
+    /// <summary>
+    /// Choices remembered between runs.
+    /// </summary>
+    public class UserSettings
+    {
+        public string? LazerFolder { get; set; }
+        /// <summary>Videos go beside the program, like everything else it keeps.</summary>
+        private static string defaultOutputFolder => Path.Combine(osu_replay_renderer_netcore.DataFolder.Parent, "videos");
+
+        /// <summary>Where earlier versions put videos unless told otherwise.</summary>
+        private static string earlierOutputFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "osu-replay-renderer");
+
+        public string OutputFolder { get; set; } = defaultOutputFolder;
+        public int Resolution { get; set; } = 1;
+        public int Fps { get; set; } = 1;
+        public int Encoder { get; set; }
+        public int Quality { get; set; } = 1;
+        /// <summary>Frames drawn per frame of the video; 1 is off.</summary>
+        public int MotionBlur { get; set; } = 1;
+        public Guid Skin { get; set; }
+        public string? FFmpegPath { get; set; }
+
+        /// <summary>The osu! API application the leaderboard is fetched with.</summary>
+        public string? ApiClientId { get; set; }
+
+        /// <summary>Its secret, encrypted so that only this Windows account can read it back.</summary>
+        public string? ApiClientSecretProtected { get; set; }
+
+        public string GetApiClientSecret()
+        {
+            if (string.IsNullOrEmpty(ApiClientSecretProtected)) return "";
+
+            try
+            {
+                byte[] plain = System.Security.Cryptography.ProtectedData.Unprotect(Convert.FromBase64String(ApiClientSecretProtected), null, System.Security.Cryptography.DataProtectionScope.CurrentUser);
+                return System.Text.Encoding.UTF8.GetString(plain);
+            }
+            catch (Exception)
+            {
+                // Saved under another account or damaged: it has to be entered again.
+                return "";
+            }
+        }
+
+        public void SetApiClientSecret(string secret)
+        {
+            ApiClientSecretProtected = secret.Length == 0
+                ? null
+                : Convert.ToBase64String(System.Security.Cryptography.ProtectedData.Protect(System.Text.Encoding.UTF8.GetBytes(secret), null, System.Security.Cryptography.DataProtectionScope.CurrentUser));
+        }
+
+        public GameSettings Game { get; set; } = new();
+
+        private static string path => Path.Combine(osu_replay_renderer_netcore.DataFolder.Path, "gui.json");
+
+        public static UserSettings Load()
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    var settings = JsonSerializer.Deserialize<UserSettings>(File.ReadAllText(path)) ?? new UserSettings();
+
+                    // A folder that was never chosen, only defaulted to, follows the new default.
+                    if (string.IsNullOrWhiteSpace(settings.OutputFolder) || string.Equals(settings.OutputFolder.TrimEnd('\\', '/'), earlierOutputFolder, StringComparison.OrdinalIgnoreCase))
+                        settings.OutputFolder = defaultOutputFolder;
+
+                    return settings;
+                }
+            }
+            catch (Exception)
+            {
+                // A damaged settings file is not worth failing to start over.
+            }
+
+            return new UserSettings();
+        }
+
+        public void Save()
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+}

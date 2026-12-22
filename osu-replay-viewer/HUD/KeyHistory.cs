@@ -1,0 +1,317 @@
+using osu.Framework.Allocation;
+using osu.Framework.Graphics;
+using osu.Framework.Graphics.Colour;
+using osu.Framework.Graphics.Containers;
+using osu.Framework.Graphics.Shapes;
+using osu.Game.Graphics;
+using osu.Game.Graphics.Sprites;
+using osu.Game.Screens.Play.HUD;
+using osuTK;
+using osuTK.Graphics;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace osu_replay_renderer_netcore.HUD
+{
+    /// <summary>
+    /// One row per key: a bar that lights while the key is down, the number of presses so far,
+    /// and a tile for every press that grows out of the bar while the key is held and then
+    /// drifts away to the left, fading as it goes.
+    ///
+    /// Laid out after "KeyOverlay by HosizoraN", a tosu counter drawn for a 1080p screen, so
+    /// its sizes are multiplied by 768/1080 for the game's coordinates. The keys are the ones
+    /// the game's own key counter counts, so every ruleset gets its own rows.
+    ///
+    /// Under the number of presses is how fast the key is being tapped, worked out the way
+    /// "BTMC Key Overlay by L1te" does: from the time since the same key's last press, taking
+    /// the two keys to alternate (30000 / milliseconds), and back to 0 after a second's rest.
+    /// </summary>
+    public partial class KeyHistory : CompositeDrawable
+    {
+        private const float s = 768f / 1080;
+
+        private const float row_pitch = 60 * s;
+        private const float row_height = 40 * s;
+        private const float tiles_width = 265 * s;
+        private const float bar_width = 8 * s;
+        private const float name_gap = 9 * s;
+        private const float name_width = 27 * s;
+        private const float count_gap = 11 * s;
+        private const float font_size = 22 * s;
+
+        // With two lines beside the bar, each is smaller than the single number was.
+        private const float count_size = 19 * s;
+        private const float tempo_size = 17 * s;
+        private const float tempo_unit_size = tempo_size * 0.7f;
+
+        /// <summary>How long after a key's last press its tapping speed goes back to 0.</summary>
+        private const double tempo_rest = 1000;
+
+        /// <summary>How fast a tile grows and then moves, per millisecond: 0.3 of the counter's pixels.</summary>
+        private const float speed = 0.3f * s;
+
+        /// <summary>How far a tile travels: from the bar's right edge to the far end of the row.</summary>
+        private const float run_length = tiles_width + bar_width;
+
+        /// <summary>The part of the tiles' run, nearest the bar, that is not faded.</summary>
+        private const float solid_part = 0.3f;
+
+        private static readonly Color4 idle_colour = new Color4(104, 104, 104, 255);
+        private static readonly Color4 pressed_colour = Color4.White;
+
+        private readonly InputCountController controller;
+        private readonly Func<double> pressTime;
+        private readonly Func<double> rate;
+        private readonly List<Row> rows = new List<Row>();
+
+        /// <param name="pressTime">
+        /// The beatmap time of the input being handled. A replay's presses are played back at
+        /// their own times, several within one frame of video if need be, so this is far finer
+        /// than the frame the press is drawn on.
+        /// </param>
+        /// <param name="rate">How fast the beatmap is being played, for speed-changing mods.</param>
+        public KeyHistory(InputCountController controller, Func<double> pressTime, Func<double> rate)
+        {
+            this.controller = controller;
+            this.pressTime = pressTime;
+            this.rate = rate;
+            Width = tiles_width + bar_width + name_gap + name_width;
+        }
+
+        protected override void LoadComplete()
+        {
+            base.LoadComplete();
+
+            var triggers = controller.Triggers.ToList();
+
+            // The osu! ruleset calls its two buttons B1 and B2; the counter calls them K1 and K2.
+            bool renameButtons = triggers.Count >= 2 && triggers[0].Name == "B1" && triggers[1].Name == "B2";
+
+            for (int i = 0; i < triggers.Count; i++)
+            {
+                string name = renameButtons && i < 2 ? $"K{i + 1}" : triggers[i].Name;
+                var row = new Row(name) { Y = i * row_pitch + (row_pitch - row_height) / 2 };
+
+                rows.Add(row);
+                AddInternal(row);
+
+                triggers[i].OnActivate += forwards =>
+                {
+                    // Read now, while the input is being handled; the drawing is done later.
+                    double time = pressTime();
+                    double speed = Math.Max(rate(), 0.01);
+                    Schedule(() => row.Press(forwards, time, speed));
+                };
+                triggers[i].OnDeactivate += _ => Schedule(row.Release);
+            }
+
+            Height = Math.Max(triggers.Count, 1) * row_pitch;
+        }
+
+        private partial class Row : CompositeDrawable
+        {
+            private readonly Container tileArea;
+            private readonly Box bar;
+            private readonly OsuSpriteText count;
+            private readonly OsuSpriteText tempo;
+
+            private double? lastPress;
+            private double? lastPressTime;
+
+            private readonly List<Tile> tiles = new List<Tile>();
+            private Tile held;
+            private int presses;
+
+            private class Tile
+            {
+                public float Length;
+                public float Offset;
+                public Drawable Drawable;
+            }
+
+            public Row(string name)
+            {
+                RelativeSizeAxes = Axes.X;
+                Height = row_height;
+
+                // A key that has not been pressed yet has no row.
+                Alpha = 0;
+
+                InternalChild = new Container
+                {
+                    RelativeSizeAxes = Axes.Both,
+                    Children = new Drawable[]
+                    {
+                        tileArea = new Container
+                        {
+                            Width = run_length,
+                            RelativeSizeAxes = Axes.Y,
+                            Masking = true,
+                        },
+                        new Container
+                        {
+                            X = tiles_width,
+                            Width = bar_width,
+                            RelativeSizeAxes = Axes.Y,
+                            Masking = true,
+                            CornerRadius = bar_width / 2,
+                            Child = bar = new Box { RelativeSizeAxes = Axes.Both, Colour = idle_colour },
+                        },
+                        new FillFlowContainer
+                        {
+                            Anchor = Anchor.CentreLeft,
+                            Origin = Anchor.CentreRight,
+                            X = tiles_width - count_gap,
+                            AutoSizeAxes = Axes.Both,
+                            Direction = FillDirection.Vertical,
+                            Spacing = new Vector2(0, -2 * s),
+                            Children = new Drawable[]
+                            {
+                                count = new OsuSpriteText
+                                {
+                                    Anchor = Anchor.TopRight,
+                                    Origin = Anchor.TopRight,
+                                    Font = OsuFont.Default.With(size: count_size, weight: FontWeight.Regular),
+                                    Shadow = true,
+                                    Text = "0",
+                                },
+                                new FillFlowContainer
+                                {
+                                    Anchor = Anchor.TopRight,
+                                    Origin = Anchor.TopRight,
+                                    AutoSizeAxes = Axes.Both,
+                                    Direction = FillDirection.Horizontal,
+                                    Children = new Drawable[]
+                                    {
+                                        tempo = new OsuSpriteText
+                                        {
+                                            Anchor = Anchor.BottomLeft,
+                                            Origin = Anchor.BottomLeft,
+                                            Font = OsuFont.Default.With(size: tempo_size, weight: FontWeight.SemiBold),
+                                            Shadow = true,
+                                            Text = "0",
+                                        },
+                                        new OsuSpriteText
+                                        {
+                                            Anchor = Anchor.BottomLeft,
+                                            Origin = Anchor.BottomLeft,
+                                            Margin = new MarginPadding { Bottom = 1 * s },
+                                            Font = OsuFont.Default.With(size: tempo_unit_size, weight: FontWeight.Regular),
+                                            Shadow = true,
+                                            Text = "bpm",
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                        new OsuSpriteText
+                        {
+                            Anchor = Anchor.CentreLeft,
+                            Origin = Anchor.CentreLeft,
+                            X = tiles_width + bar_width + name_gap,
+                            Font = OsuFont.Default.With(size: font_size, weight: FontWeight.Regular),
+                            Text = name.ToUpperInvariant(),
+                        },
+                    },
+                };
+            }
+
+            /// <param name="time">When in the beatmap the key went down.</param>
+            /// <param name="rate">How fast the beatmap is being played.</param>
+            public void Press(bool forwards, double time, double rate)
+            {
+                if (!forwards) return;
+
+                if (++presses == 1)
+                {
+                    this.FadeIn(500, Easing.OutQuad);
+                    InternalChild.MoveToY(-10 * s).MoveToY(0, 500, Easing.OutQuad);
+                }
+
+                count.Text = presses.ToString();
+                bar.Colour = pressed_colour;
+
+                // Beatmap time passes "rate" times as fast as the video's.
+                if (lastPressTime is double last && time > last)
+                    tempo.Text = Math.Round(30000 / ((time - last) / rate)).ToString("0");
+
+                lastPressTime = time;
+                lastPress = Time.Current;
+
+                held = new Tile { Drawable = createTile() };
+                tiles.Add(held);
+                tileArea.Add(held.Drawable);
+                place(held);
+            }
+
+            public void Release()
+            {
+                held = null;
+                bar.Colour = idle_colour;
+            }
+
+            private static Drawable createTile() => new Container
+            {
+                RelativeSizeAxes = Axes.Y,
+                Height = 0.95f,
+                Anchor = Anchor.CentreLeft,
+                Origin = Anchor.CentreRight,
+                Masking = true,
+                CornerRadius = 5 * s,
+                Alpha = 0.5f,
+                Child = new Box { RelativeSizeAxes = Axes.Both, Colour = idle_colour },
+            };
+
+            protected override void Update()
+            {
+                base.Update();
+
+                if (lastPress is double last && Time.Current - last > tempo_rest)
+                {
+                    tempo.Text = "0";
+                    lastPress = lastPressTime = null;
+                }
+
+                float moved = (float)Math.Max(Time.Elapsed, 0) * speed;
+
+                for (int i = tiles.Count - 1; i >= 0; i--)
+                {
+                    Tile tile = tiles[i];
+
+                    if (tile == held)
+                        tile.Length = Math.Min(tile.Length + moved, run_length);
+                    else
+                        tile.Offset += moved;
+
+                    if (tile.Offset > run_length)
+                    {
+                        tileArea.Remove(tile.Drawable, true);
+                        tiles.RemoveAt(i);
+                        continue;
+                    }
+
+                    place(tile);
+                }
+            }
+
+            /// <summary>
+            /// A tile's right end starts at the bar's right edge and moves left from there. The
+            /// tile is given the fade of the stretch it lies over: each tile is one shape with
+            /// one gradient, so nothing shows where the fade begins.
+            /// </summary>
+            private void place(Tile tile)
+            {
+                float right = run_length - tile.Offset;
+                float left = right - tile.Length;
+
+                tile.Drawable.Width = tile.Length;
+                tile.Drawable.X = right;
+                tile.Drawable.Colour = ColourInfo.GradientHorizontal(fadeAt(left), fadeAt(right));
+            }
+
+            /// <summary>How much of a tile shows at a point of the run, measured from its far end.</summary>
+            private static Color4 fadeAt(float x) => new Color4(1f, 1f, 1f, Math.Clamp(x / (run_length * (1 - solid_part)), 0f, 1f));
+        }
+    }
+}

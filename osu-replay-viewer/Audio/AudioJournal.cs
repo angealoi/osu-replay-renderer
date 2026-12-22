@@ -1,4 +1,4 @@
-﻿using osu.Framework.Audio.Sample;
+using osu.Framework.Audio.Sample;
 using osu.Framework.Audio.Track;
 using osu.Framework.Graphics.Audio;
 using System;
@@ -34,19 +34,23 @@ namespace osu_replay_renderer_netcore.Audio
             if (!sample.IsSampleBass()) throw new Exception($"The given sample doesn't have SampleBass instance");
 
             var bass = sample.AsSampleBass();
+            // A skin silences a sound by giving an empty file for it.
             if (bass.SampleId == 0) return;
 
             AudioBuffer buff;
             if (!CachedSampleBuffers.ContainsKey(bass.SampleId))
             {
                 buff = bass.AsAudioBuffer();
-                if (buff == null) return;
+                if (buff == null) { why("its data could not be read"); return; }
 
                 CachedSampleBuffers.Add(bass.SampleId, buff);
             }
             else buff = CachedSampleBuffers[bass.SampleId];
             BufferAt(t, buff, process);
         }
+
+        private readonly HashSet<string> said = new();
+        private void why(string reason) { if (said.Add(reason)) Console.WriteLine("A sound was left out of the video: " + reason); }
 
         public void BufferAt(double t, AudioBuffer buff, Func<AudioBuffer, AudioBuffer> process = null)
         {

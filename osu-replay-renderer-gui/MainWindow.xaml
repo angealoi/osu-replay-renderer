@@ -1,0 +1,312 @@
+<Window x:Class="OsuReplayRendererGui.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="osu! 리플레이 렌더러"
+        Width="1240" Height="760" MinWidth="980" MinHeight="600"
+        WindowStartupLocation="CenterScreen">
+
+    <Window.Resources>
+        <Style x:Key="Label" TargetType="TextBlock">
+            <Setter Property="Margin" Value="0,12,0,4" />
+            <Setter Property="Opacity" Value="0.75" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style x:Key="Heading" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,0,0,12" />
+        </Style>
+
+        <!-- Page tabs: plain words, the current one bright with a bar under it, the others dimmed. -->
+        <Style x:Key="PageTab" TargetType="TabItem">
+            <!-- Everything on the page takes its text colour from its tab. A tab with its own look no longer
+                 gets the theme's colour, and without this the page's plain text turns black. -->
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabItem">
+                        <Grid Margin="0,0,24,0" Background="Transparent" Cursor="Hand">
+                            <!-- The font is set here and not on the tab: set there, the whole page inside would inherit it. -->
+                            <ContentPresenter x:Name="Label" ContentSource="Header" Margin="2,4,2,10" Opacity="0.6" TextElement.FontSize="15" TextElement.FontWeight="SemiBold" TextElement.Foreground="White" />
+                            <Border x:Name="Bar" Height="3" CornerRadius="1.5" VerticalAlignment="Bottom" Background="#FF66AA" Opacity="0" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Label" Property="Opacity" Value="0.85" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Label" Property="Opacity" Value="1" />
+                                <Setter TargetName="Bar" Property="Opacity" Value="1" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- A group of related settings. -->
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="#0DFFFFFF" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="16,14,16,16" />
+            <Setter Property="Margin" Value="0,0,0,16" />
+        </Style>
+
+    </Window.Resources>
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Two pages: choosing what to render, and how to render it. -->
+        <TabControl Grid.Row="0" x:Name="SettingsTabs" Padding="0" BorderThickness="0">
+            <TabItem Header="리플레이" Style="{StaticResource PageTab}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+        <!-- Where the game's data lives -->
+        <Grid Grid.Row="0" Margin="0,12,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock Grid.Column="0" Text="osu!lazer 폴더" VerticalAlignment="Center" Margin="0,0,12,0" />
+            <TextBox Grid.Column="1" x:Name="LazerFolderBox" IsReadOnly="True" VerticalContentAlignment="Center" />
+            <Button Grid.Column="2" x:Name="BrowseLazerButton" Content="찾아보기" Margin="8,0,0,0" Padding="14,6" Click="BrowseLazer_Click" />
+            <Button Grid.Column="3" x:Name="RefreshButton" Content="새로고침" Margin="8,0,0,0" Padding="14,6" Click="Refresh_Click" />
+        </Grid>
+
+            <!-- Replay list -->
+            <Grid Grid.Row="1">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0" Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="130" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <TextBox Grid.Column="0" x:Name="SearchBox" VerticalContentAlignment="Center" TextChanged="Filter_Changed"
+                             ToolTip="곡 제목, 아티스트, 난이도, 플레이어, 모드로 검색" />
+                    <ComboBox Grid.Column="1" x:Name="RulesetBox" Margin="8,0,0,0" SelectionChanged="Filter_Changed" />
+                    <TextBlock Grid.Column="2" x:Name="CountText" VerticalAlignment="Center" Margin="12,0,0,0" Opacity="0.75" />
+                    <Button Grid.Column="3" x:Name="OpenFileButton" Content="리플레이 파일(.osr) 직접 열기" Margin="12,0,0,0" Padding="14,6" Click="OpenReplayFile_Click" />
+                </Grid>
+
+                <DataGrid Grid.Row="1" x:Name="ScoreGrid"
+                          AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
+                          HeadersVisibility="Column" GridLinesVisibility="None"
+                          CanUserAddRows="False" CanUserDeleteRows="False" CanUserResizeRows="False"
+                          RowHeight="30"
+                          SelectionChanged="ScoreGrid_SelectionChanged"
+                          MouseDoubleClick="ScoreGrid_MouseDoubleClick">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="날짜" Binding="{Binding DateText}" SortMemberPath="Date" Width="125" />
+                        <DataGridTextColumn Header="곡" Binding="{Binding Song}" SortMemberPath="Song" Width="*" />
+                        <DataGridTextColumn Header="플레이어" Binding="{Binding Player}" Width="95" />
+                        <DataGridTextColumn Header="모드" Binding="{Binding ModsText}" Width="90" />
+                        <DataGridTextColumn Header="랭크" Binding="{Binding Rank}" Width="50" />
+                        <DataGridTextColumn Header="정확도" Binding="{Binding AccuracyText}" SortMemberPath="Accuracy" Width="72" />
+                        <DataGridTextColumn Header="★" Binding="{Binding StarText}" SortMemberPath="StarRating" Width="50" />
+                        <DataGridTextColumn Header="길이" Binding="{Binding LengthText}" SortMemberPath="LengthSeconds" Width="56" />
+                        <DataGridTextColumn Header="룰셋" Binding="{Binding RulesetText}" Width="60" />
+                    </DataGrid.Columns>
+                </DataGrid>
+
+                <TextBlock Grid.Row="1" x:Name="EmptyText" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           TextAlignment="Center" TextWrapping="Wrap" MaxWidth="460" Opacity="0.7" Visibility="Collapsed" />
+            </Grid>
+
+                </Grid>
+            </TabItem>
+
+            <TabItem Header="설정" Style="{StaticResource PageTab}">
+                <!-- Settings in cards by subject, three columns of them. The right-hand gap keeps the
+                     scroll bar clear of the cards. -->
+                <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto">
+                    <Grid Margin="0,16,22,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- The file that comes out -->
+                        <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Heading}" Text="영상" />
+                                    <TextBlock Style="{StaticResource Label}" Margin="0,0,0,4" Text="해상도" />
+                                    <ComboBox x:Name="ResolutionBox" />
+                                    <TextBlock Style="{StaticResource Label}" Text="프레임레이트" />
+                                    <ComboBox x:Name="FpsBox" />
+                                    <TextBlock Style="{StaticResource Label}" Text="인코더" />
+                                    <ComboBox x:Name="EncoderBox" />
+                                    <TextBlock Style="{StaticResource Label}" Text="화질" />
+                                    <ComboBox x:Name="QualityBox" />
+                                    <TextBlock Style="{StaticResource Label}" Text="모션 블러" />
+                                    <ComboBox x:Name="MotionBlurBox" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Heading}" Text="파일" />
+                                    <TextBlock Style="{StaticResource Label}" Margin="0,0,0,4" Text="저장 폴더" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox Grid.Column="0" x:Name="OutputFolderBox" VerticalContentAlignment="Center" />
+                                        <Button Grid.Column="1" Content="…" Margin="6,0,0,0" Padding="10,6" Click="BrowseOutput_Click" />
+                                    </Grid>
+                                    <TextBlock Style="{StaticResource Label}" Text="FFmpeg" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox Grid.Column="0" x:Name="FFmpegBox" IsReadOnly="True" VerticalContentAlignment="Center" />
+                                        <Button Grid.Column="1" Content="…" Margin="6,0,0,0" Padding="10,6" Click="BrowseFFmpeg_Click" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}" Margin="0">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Heading}" Text="osu! API (순위표)" />
+                                    <TextBlock Style="{StaticResource Label}" Margin="0,0,0,4" Text="Client ID" />
+                                    <TextBox x:Name="ApiClientIdBox" VerticalContentAlignment="Center" Padding="4,5" />
+
+                                    <TextBlock Style="{StaticResource Label}" Text="Client Secret" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <PasswordBox Grid.Column="0" x:Name="ApiClientSecretBox" VerticalContentAlignment="Center" Padding="4,5" />
+                                        <Button Grid.Column="1" Content="연결 확인" Margin="6,0,0,0" Padding="10,6" Click="TestApi_Click" />
+                                    </Grid>
+                                    <TextBlock x:Name="ApiStatusText" Margin="0,4,0,0" FontSize="12" Opacity="0.7" TextWrapping="Wrap" Visibility="Collapsed" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- How it looks and sounds -->
+                        <StackPanel Grid.Column="1" Margin="8,0,8,0">
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Heading}" Text="화면" />
+                                    <TextBlock Style="{StaticResource Label}" Margin="0,0,0,4" Text="스킨" />
+                                    <ComboBox x:Name="SkinBox" />
+                                    <TextBlock Style="{StaticResource Label}" Text="{Binding Value, ElementName=DimSlider, StringFormat=배경 어둡기 {0:F0}%}" />
+                                    <Slider x:Name="DimSlider" Minimum="0" Maximum="100" />
+                                    <TextBlock Style="{StaticResource Label}" Text="{Binding Value, ElementName=BlurSlider, StringFormat=배경 흐림 {0:F0}%}" />
+                                    <Slider x:Name="BlurSlider" Minimum="0" Maximum="100" />
+                                    <TextBlock Style="{StaticResource Label}" Text="{Binding Value, ElementName=CursorSlider, StringFormat=커서 크기 {0:F2}배}" />
+                                    <Slider x:Name="CursorSlider" Minimum="0.1" Maximum="2" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Heading}" Text="소리" />
+                                    <TextBlock Style="{StaticResource Label}" Margin="0,0,0,4" Text="{Binding Value, ElementName=MusicSlider, StringFormat=음악 볼륨 {0:F0}%}" />
+                                    <Slider x:Name="MusicSlider" Minimum="0" Maximum="100" />
+                                    <TextBlock Style="{StaticResource Label}" Text="{Binding Value, ElementName=EffectSlider, StringFormat=효과음 볼륨 {0:F0}%}" />
+                                    <Slider x:Name="EffectSlider" Minimum="0" Maximum="100" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}" Margin="0">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Heading}" Text="인트로 · 결과 화면" />
+                                    <TextBlock Style="{StaticResource Label}" Margin="0,0,0,4" Text="인트로 (맵 정보 화면)" />
+                                    <ComboBox x:Name="IntroBox" />
+                                    <TextBlock Style="{StaticResource Label}" Text="결과 화면 길이" />
+                                    <ComboBox x:Name="ResultsBox" />
+                                    <CheckBox x:Name="ResultsSoundCheck" Margin="0,8,0,0" Content="결과 화면 효과음" />
+                                    <CheckBox x:Name="PartsCheck" Margin="0,8,0,0" Content="여러 구간 동시 렌더링 (빠름)" ToolTip="영상을 여러 구간으로 나눠 동시에 렌더링한 뒤 이어 붙입니다. NVIDIA 인코더는 가장 빠른 프리셋(p1)으로 바뀝니다." />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- What is switched on during play -->
+                        <StackPanel Grid.Column="2" Margin="8,0,0,0">
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Heading}" Text="HUD" />
+                                    <CheckBox x:Name="HudCheck" Content="HUD (점수, 콤보, 정확도)" />
+                                    <CheckBox x:Name="LeaderboardCheck" Content="순위표" />
+                                    <CheckBox x:Name="KeyHistoryCheck" Content="키 입력 기록 (누른 길이가 타일로 흐름)" />
+                                    <CheckBox x:Name="HitErrorBarCheck" Content="히트 에러 바 (콤보 · UR · PP)" />
+                                    <CheckBox x:Name="ScorePanelCheck" Content="점수 패널 (진행 바 · 점수 · 정확도 · 랭크)" />
+                                    <TextBlock Style="{StaticResource Label}" Text="추가 HUD 조각의 위치" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Content="배치 편집..." Padding="12,6" Click="EditHudLayout_Click" />
+                                        <Button Content="기본 위치로" Padding="12,6" Margin="8,0,0,0" Click="ResetHudLayout_Click" />
+                                    </StackPanel>
+                                    <TextBlock TextWrapping="Wrap" Opacity="0.6" FontSize="12" Margin="0,8,0,0" Text="테스트 맵이 창으로 뜹니다. HUD 조각과 플레이필드를 끌어서 옮기고 크기를 바꾼 뒤 창을 닫으세요. 단축키는 창 가운데에 나옵니다." />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Heading}" Text="효과" />
+                                    <CheckBox x:Name="HitLightingCheck" Content="히트 라이팅" />
+                                    <CheckBox x:Name="HitAnimationsCheck" Content="히트 애니메이션 (끄면 서클이 바로 사라짐)" />
+                                    <CheckBox x:Name="SnakingInCheck" Content="슬라이더가 그려지면서 나타남" />
+                                    <CheckBox x:Name="SnakingOutCheck" Content="슬라이더가 공을 따라 줄어듦" />
+                                    <CheckBox x:Name="FadeOnLowHealthCheck" Content="체력이 낮을 때 화면 붉어짐" />
+                                    <CheckBox x:Name="LightenDuringBreaksCheck" Content="쉬는 구간에 배경 밝아짐" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Heading}" Text="비트맵" />
+                                    <CheckBox x:Name="StoryboardCheck" Content="스토리보드 / 비디오" />
+                                    <CheckBox x:Name="BeatmapSkinCheck" Content="비트맵 스킨" />
+                                    <CheckBox x:Name="BeatmapColoursCheck" Content="비트맵 콤보 색" />
+                                    <CheckBox x:Name="BeatmapHitsoundsCheck" Content="비트맵 히트사운드" />
+                                    <CheckBox x:Name="DownloadBackgroundCheck" Content="없는 배경은 osu! 사이트에서 받기" />
+                                </StackPanel>
+                            </Border>
+                            <Button Content="화면 · 소리 · 게임플레이 설정을 기본값으로" HorizontalAlignment="Right" Padding="12,6" Click="ResetGameSettings_Click" />
+                        </StackPanel>
+                    </Grid>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+
+        <!-- Progress and actions -->
+        <Grid Grid.Row="1" Margin="0,14,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                <!-- Stays in view on both pages, so it is always clear what "start" will render. -->
+                <TextBlock x:Name="SelectionText" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" Margin="0,0,0,4" Text="목록에서 리플레이를 선택하세요." />
+                <TextBlock x:Name="StatusText" Opacity="0.75" Text="준비됨" TextTrimming="CharacterEllipsis" />
+                <ProgressBar x:Name="RenderProgress" Height="8" Margin="0,6,0,0" Minimum="0" Maximum="1" />
+            </StackPanel>
+
+            <Button Grid.Column="1" x:Name="OpenOutputButton" Content="폴더 열기" Margin="12,0,0,0" Padding="14,8" Click="OpenOutput_Click" />
+            <Button Grid.Column="2" x:Name="CancelButton" Content="취소" Margin="8,0,0,0" Padding="14,8" IsEnabled="False" Click="Cancel_Click" />
+            <Button Grid.Column="3" x:Name="RenderButton" Content="렌더링 시작" Margin="8,0,0,0" Padding="22,8" FontWeight="SemiBold" IsEnabled="False" Click="Render_Click" />
+        </Grid>
+    </Grid>
+</Window>

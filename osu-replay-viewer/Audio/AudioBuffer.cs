@@ -1,4 +1,4 @@
-﻿using SoundTouch;
+using SoundTouch;
 using System;
 using System.IO;
 
@@ -143,6 +143,42 @@ namespace osu_replay_renderer_netcore.Audio
             p.Flush();
             p.ReceiveSamples(Data, Samples);
             return this;
+        }
+
+        /// <summary>
+        /// Create a copy of this buffer played back at a different speed.
+        /// </summary>
+        /// <param name="frequency">Speed change that also shifts pitch.</param>
+        /// <param name="tempo">Speed change that keeps pitch.</param>
+        public AudioBuffer Stretched(double frequency, double tempo)
+        {
+            var p = new SoundTouchProcessor
+            {
+                Channels = Format.Channels,
+                SampleRate = Format.SampleRate
+            };
+            p.Pitch = 1.0;
+            p.Rate = frequency;
+            p.Tempo = tempo;
+
+            int expected = (int)Math.Ceiling(Samples / (frequency * tempo));
+            var result = new AudioBuffer(Format.CreateCopy(), expected);
+
+            p.PutSamples(Data, Samples);
+            p.Flush();
+
+            // SoundTouch hands samples back in blocks; keep reading until it runs dry.
+            float[] block = new float[4096 * Format.Channels];
+            int written = 0;
+            while (written < expected)
+            {
+                int received = p.ReceiveSamples(block, Math.Min(4096, expected - written));
+                if (received <= 0) break;
+                Array.Copy(block, 0, result.Data, written * Format.Channels, received * Format.Channels);
+                written += received;
+            }
+
+            return result;
         }
 
         public static AudioBuffer NoiseBuffer(AudioFormat format, int samples, double amp = 0.78)

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -23,17 +23,15 @@ namespace osu_replay_renderer_netcore.Audio.Conversion
         /// <returns></returns>
         public static AudioBuffer Decode(string path, int outChannels = 2, int outRate = 44100)
         {
-            var args = $"-i {path} -f s16le -acodec pcm_s16le -ac {outChannels} -ar {outRate} -";
-            Console.WriteLine("Starting FFmpeg process with arguments: " + args);
             var FFmpeg = new Process()
             {
                 StartInfo =
                 {
                     UseShellExecute = false,
-                    CreateNoWindow = false,
-                    FileName = "ffmpeg",
-                    Arguments = args,
-                    RedirectStandardInput = true,
+                    CreateNoWindow = true,
+                    FileName = FFmpegProgram.Executable,
+                    // Passed one by one so a path containing spaces stays in one piece.
+                    ArgumentList = { "-loglevel", "error", "-i", path, "-f", "s16le", "-acodec", "pcm_s16le", "-ac", outChannels.ToString(), "-ar", outRate.ToString(), "-" },
                     RedirectStandardOutput = true
                 }
             };

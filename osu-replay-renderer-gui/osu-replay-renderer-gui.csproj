@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <RootNamespace>OsuReplayRendererGui</RootNamespace>
+    <AssemblyName>osu-replay-renderer</AssemblyName>
+    <StartupObject>OsuReplayRendererGui.Entry</StartupObject>
+    <!-- The built-in Fluent theme is still flagged as experimental by the SDK. -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+  </PropertyGroup>
+
+  <!--
+    "dotnet publish osu-replay-renderer-gui -c Release" produces one self-contained
+    osu-replay-renderer.exe: no .NET installation needed on the machine it runs on.
+  -->
+  <PropertyGroup>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Entry.cs decides between the window and the renderer, so App.xaml must not provide Main. -->
+    <ApplicationDefinition Remove="App.xaml" />
+    <Page Include="App.xaml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The renderer lives in the same program; the window starts a second copy of itself to render. -->
+    <ProjectReference Include="..\osu-replay-viewer\osu-replay-viewer.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -24,12 +24,13 @@ namespace osu_replay_renderer_netcore.Audio
         {
             if (sample == null) return;
 
-            int bufferStartSample = (int)Math.Floor(startSec * Format.SampleRate);
+            // A sound at the very start can come out a hair before it by rounding.
+            int bufferStartSample = Math.Max(0, (int)Math.Floor(startSec * Format.SampleRate));
             if (Format.SampleRate == sample.Format.SampleRate)
             {
                 for (int i = 0; i < sample.Samples; i++)
                 {
-                    if (i >= Buffer.Samples) return;
+                    if (bufferStartSample + i >= Buffer.Samples) return;
                     for (int ch = 0; ch < Format.Channels; ch++)
                         Buffer[ch, bufferStartSample + i] += sample[ch, i];
                 }
@@ -39,7 +40,7 @@ namespace osu_replay_renderer_netcore.Audio
                 var duration = sample.Duration;
                 for (int i = 0; i < Format.SampleRate * duration; i++)
                 {
-                    if (i >= Buffer.Samples) return;
+                    if (bufferStartSample + i >= Buffer.Samples) return;
                     for (int ch = 0; ch < Format.Channels; ch++)
                         Buffer[ch, bufferStartSample + i] += sample.Resample(ch, Format.SampleRate, i);
                 }
