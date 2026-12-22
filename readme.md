@@ -48,7 +48,9 @@ dotnet publish osu-replay-renderer-gui -c Release -o dist
 
 ## 출처와 라이선스
 
-이 저장소의 코드는 [MIT 라이선스](LICENSE)입니다. 원작 osu-replay-viewer의 저작권 표시(Copyright (c) 2021 nahkd)를 그대로 유지합니다.
+이 저장소의 코드는 [GNU GPL-3.0](LICENSE)입니다. 고쳐서 배포할 때는 소스를 같은 라이선스로 공개해야 합니다. 저작권 표시는 [NOTICE.md](NOTICE.md)에 있습니다.
+
+원작 osu-replay-viewer는 MIT 라이선스이고, 그 라이선스와 저작권 표시(Copyright (c) 2021 nahkd)는 [LICENSE-osu-replay-viewer.txt](LICENSE-osu-replay-viewer.txt)에 그대로 남겨 두었습니다.
 
 ### 기반이 된 코드
 
