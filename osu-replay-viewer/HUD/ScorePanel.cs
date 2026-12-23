@@ -162,13 +162,19 @@ namespace osu_replay_renderer_netcore.HUD
             modDisplay.Current.Value = mods.Value;
 
             scoreProcessor.TotalScore.BindValueChanged(score => scoreText.Text = score.NewValue.ToString("000,000"), true);
-            scoreProcessor.Accuracy.BindValueChanged(accuracy => accuracyText.Text = $"{Math.Floor(accuracy.NewValue * 10000) / 100:0.00}%", true);
+            scoreProcessor.Accuracy.BindValueChanged(accuracy => accuracyText.Text = Percent(accuracy.NewValue), true);
             scoreProcessor.Rank.BindValueChanged(rank =>
             {
                 rankText.Text = nameOf(rank.NewValue);
                 rankText.Colour = OsuColour.ForRank(rank.NewValue);
             }, true);
         }
+
+        /// <summary>
+        /// An accuracy as it is shown everywhere in the video. Rounded down, as in the game, so
+        /// that it never reads as one that would have earned a better rank.
+        /// </summary>
+        public static string Percent(double accuracy) => $"{Math.Floor(accuracy * 10000) / 100:0.00}%";
 
         /// <summary>The letters a rank is known by; the silver ranks share theirs with the gold ones.</summary>
         private static string nameOf(ScoreRank rank)

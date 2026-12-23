@@ -755,6 +755,9 @@ namespace osu_replay_renderer_netcore.HUD
         {
             base.LoadComplete();
 
+            // Tells the window that started this that there was something to edit.
+            Console.WriteLine("@editing");
+
             if (Environment.GetEnvironmentVariable("OSU_RR_EDIT_SELFTEST") == null) return;
 
             HudLayout.ReadOnly = true;

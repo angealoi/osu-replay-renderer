@@ -228,19 +228,6 @@ namespace osu_replay_renderer_netcore.HUD
             }
         }
 
-        /// <summary>The colour of the stretch a hit that far off lands in.</summary>
-        private Color4 colourAt(double offset)
-        {
-            double distance = Math.Abs(offset);
-
-            foreach (var (length, colour) in windows)
-            {
-                if (distance <= length) return colour;
-            }
-
-            return windows.Count > 0 ? windows[^1].colour : great_colour;
-        }
-
         /// <summary>The same stretch of time on both sides of the centre.</summary>
         private void addBand(Container bands, double from, double to, Color4 colour)
         {
@@ -286,7 +273,14 @@ namespace osu_replay_renderer_netcore.HUD
 
             double offset = result.TimeOffset;
 
-            Schedule(() => addLine(offset));
+            // The end of a held note may be off by more than its start for the same judgement.
+            // On the bar it goes where a start that was judged alike would.
+            double shown = result.HitObject is osu.Game.Rulesets.Mania.Objects.TailNote ? offset / osu.Game.Rulesets.Mania.Objects.TailNote.RELEASE_WINDOW_LENIENCE : offset;
+
+            // The start of a slider in a play from osu!stable is only ever hit or missed, whatever its timing.
+            HitResult judged = result.Type.IsBasic() ? result.Type : result.HitObject.HitWindows.ResultFor(offset);
+
+            Schedule(() => addLine(shown, colourFor(judged)));
 
             // Measured at the song's own speed, as the game does it.
             double atNormalSpeed = offset / Math.Max(result.GameplayRate ?? 1, 0.01);
@@ -301,7 +295,7 @@ namespace osu_replay_renderer_netcore.HUD
             targetRate = unstableRate;
         }
 
-        private void addLine(double offset)
+        private void addLine(double offset, Color4 colour)
         {
             // Grows out of the bar, then fades; drawn so that lines over one another add up to
             // something brighter, as the counter's "screen" blending does.
@@ -314,7 +308,7 @@ namespace osu_replay_renderer_netcore.HUD
                 Masking = true,
                 CornerRadius = line_width / 2,
                 Blending = BlendingParameters.Additive,
-                Child = new Box { RelativeSizeAxes = Axes.Both, Colour = colourAt(offset) },
+                Child = new Box { RelativeSizeAxes = Axes.Both, Colour = colour },
             };
 
             lines.Add(line);

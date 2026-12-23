@@ -164,68 +164,142 @@ namespace osu_replay_renderer_netcore.Lazer
             this.realm = realm;
         }
 
+        /// <summary>What the folders of copies made for one use alone are called, before their number.</summary>
+        public const string OWN_COPY_PREFIX = "in-use-";
+
         /// <summary>Where the copy of the installed game's database is kept.</summary>
         public static string CopyFolder => Path.Combine(osu_replay_renderer_netcore.DataFolder.Path, "lazer-db");
 
+        /// <param name="dataFolder">The installed game's data folder.</param>
         public static LazerLibrary Open(string dataFolder)
         {
             string source = Path.Combine(dataFolder, LazerLocator.DATABASE_NAME);
             string kept = Path.Combine(CopyFolder, LazerLocator.DATABASE_NAME);
-            string ownFolder = null;
 
             Directory.CreateDirectory(CopyFolder);
 
             try
             {
+                // The parts of a render all come here at once; one of them makes the copy for all.
+                using var turn = osu_replay_renderer_netcore.DataFolder.OneAtATime();
                 refresh(source, kept);
             }
-            catch (IOException)
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
                 // The kept copy is open elsewhere, in this program or in another running copy
-                // of it, and cannot be written over. This use gets a copy of its own.
-                ownFolder = Path.Combine(CopyFolder, "in-use-" + Guid.NewGuid().ToString("N"));
-                Directory.CreateDirectory(ownFolder);
-
-                kept = Path.Combine(ownFolder, LazerLocator.DATABASE_NAME);
-                copy(source, kept);
+                // of it, and cannot be written over.
+                return openOwn(dataFolder, source);
             }
 
             try
             {
-                // Dynamic mode reads whatever structure the file has, so no knowledge of
-                // (or upgrade to) a particular game version is needed.
-                var realm = Realm.GetInstance(new RealmConfiguration(kept) { IsDynamic = true, IsReadOnly = true });
-                return new LazerLibrary(dataFolder, ownFolder, realm);
+                return new LazerLibrary(dataFolder, null, read(kept));
             }
             catch
             {
-                if (ownFolder != null) tryDelete(ownFolder);
+                // Another part of a render may have put a newer one in its place at this moment.
+                return openOwn(dataFolder, source);
+            }
+        }
+
+        /// <summary>Open a copy made for this use alone, which goes away with it.</summary>
+        private static LazerLibrary openOwn(string dataFolder, string source)
+        {
+            string folder = Path.Combine(CopyFolder, OWN_COPY_PREFIX + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+
+            try
+            {
+                string own = Path.Combine(folder, LazerLocator.DATABASE_NAME);
+                copy(source, own);
+                return new LazerLibrary(dataFolder, folder, read(own));
+            }
+            catch
+            {
+                tryDelete(folder);
                 throw;
             }
         }
 
-        /// <summary>Bring the kept copy up to date, unless the game's database has not changed since it was made.</summary>
+        // Dynamic mode reads whatever structure the file has, so no knowledge of
+        // (or upgrade to) a particular game version is needed.
+        private static Realm read(string path) => Realm.GetInstance(new RealmConfiguration(path) { IsDynamic = true, IsReadOnly = true });
+
+        /// <summary>
+        /// Bring the kept copy up to date, unless it is the same as the game's database. They are
+        /// compared to the last byte, which takes a fraction of a second. The time of a file does
+        /// not do: the game writes through memory, and Windows may note that only once the game
+        /// closes the file. And a damaged copy must not be opened at all, since the database
+        /// library then ends the whole program.
+        /// </summary>
         private static void refresh(string source, string kept)
         {
             var original = new FileInfo(source);
             var existing = new FileInfo(kept);
 
-            if (existing.Exists && existing.Length == original.Length && existing.LastWriteTimeUtc == original.LastWriteTimeUtc) return;
+            if (existing.Exists && existing.Length == original.Length && same(source, kept)) return;
 
-            copy(source, kept);
+            // Put in place only when it is whole: another part of a render may open it at any moment.
+            string folder = Path.Combine(CopyFolder, OWN_COPY_PREFIX + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+
+            try
+            {
+                string fresh = Path.Combine(folder, LazerLocator.DATABASE_NAME);
+                copy(source, fresh);
+                File.Move(fresh, kept, true);
+            }
+            finally
+            {
+                tryDelete(folder);
+            }
         }
 
         private static void copy(string source, string target)
         {
-            // The game keeps the database open while running, so ask for the most
-            // permissive sharing instead of an exclusive read.
-            using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-            using (var output = new FileStream(target, FileMode.Create, FileAccess.Write))
-                input.CopyTo(output);
+            for (int attempt = 1; ; attempt++)
+            {
+                byte[] head = headOf(source);
 
-            // Stamped with the original's time, which is what tells whether it is still current.
-            File.SetLastWriteTimeUtc(target, File.GetLastWriteTimeUtc(source));
+                using (var input = open(source))
+                using (var output = new FileStream(target, FileMode.Create, FileAccess.Write))
+                    input.CopyTo(output);
+
+                // The game wrote while it was being copied, so parts of it may not belong together.
+                if (attempt >= 5 || headOf(source).AsSpan().SequenceEqual(head)) return;
+            }
         }
+
+        /// <summary>
+        /// The start of a database, which says where in the file its latest state is found and so
+        /// changes with every change made to it.
+        /// </summary>
+        private static byte[] headOf(string path)
+        {
+            byte[] head = new byte[24];
+            using var file = open(path);
+            file.ReadAtLeast(head, head.Length, false);
+            return head;
+        }
+
+        private static bool same(string one, string other)
+        {
+            using var a = open(one);
+            using var b = open(other);
+
+            byte[] fromA = new byte[1 << 20], fromB = new byte[1 << 20];
+
+            while (true)
+            {
+                int read = a.ReadAtLeast(fromA, fromA.Length, false);
+                if (b.ReadAtLeast(fromB, fromB.Length, false) != read || !fromA.AsSpan(0, read).SequenceEqual(fromB.AsSpan(0, read))) return false;
+                if (read < fromA.Length) return true;
+            }
+        }
+
+        // The game keeps the database open while running, so ask for the most
+        // permissive sharing instead of an exclusive read.
+        private static FileStream open(string path) => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 
         public void Dispose()
         {

@@ -90,6 +90,9 @@ namespace osu_replay_renderer_netcore.HUD
 
         private int position = -1;
 
+        /// <summary>Where on the ranking this very play is, or -1.</summary>
+        private int ownEntry = -1;
+
         /// <param name="scores">The beatmap's ranking as the website gave it.</param>
         /// <param name="timedAttributes">The map's difficulty up to each object, once it has been worked out.</param>
         public LiveLeaderboard(List<SoloScoreInfo> scores, Func<List<TimedDifficultyAttributes>> timedAttributes)
@@ -161,6 +164,7 @@ namespace osu_replay_renderer_netcore.HUD
             var ordered = scores.OrderByDescending(standing).ThenByDescending(s => s.TotalScore).ToList();
             scores.Clear();
             scores.AddRange(ordered);
+            ownEntry = Online.OwnEntry.Find(scores, ownInfo, Online.OnlineContext.Player ?? ownInfo.User);
 
             for (int i = 0; i < scores.Count; i++)
             {
@@ -254,7 +258,19 @@ namespace osu_replay_renderer_netcore.HUD
 
             // Level with a score counts as past it.
             double mine = Online.OnlineContext.ByPerformance ? livePerformance : total;
-            int now = 1 + scores.Count(s => standing(s) > mine);
+            int better = 0;
+
+            for (int i = 0; i < scores.Count; i++)
+            {
+                if (i != ownEntry && standing(scores[i]) > mine) better++;
+            }
+
+            // This play's own entry is worth what the play is worth at its end, but the website
+            // may have worked its points out a hair higher. It is level with itself all the same.
+            bool level = scoreProcessor.HasCompleted.Value && better <= ownEntry;
+            if (ownEntry >= 0 && standing(scores[ownEntry]) > mine && !level) better++;
+
+            int now = 1 + better;
 
             if (now != position)
             {
@@ -595,7 +611,7 @@ namespace osu_replay_renderer_netcore.HUD
 
             public void Set(string name, double performance, long score, int combo, int misses, double accuracy, ScoreRank rank)
             {
-                string key = $"{name}|{Math.Round(performance)}|{score}|{combo}|{misses}|{accuracy:0.0000}|{rank}";
+                string key = $"{name}|{Math.Round(performance)}|{score}|{combo}|{misses}|{ScorePanel.Percent(accuracy)}|{rank}";
 
                 if (key == shown)
                     return;
@@ -607,7 +623,7 @@ namespace osu_replay_renderer_netcore.HUD
                 scoreText.Text = shortened(score);
                 comboText.Text = $"{combo:N0}x".Replace(',', ' ');
                 missText.Text = misses > 0 ? misses.ToString() : string.Empty;
-                accuracyText.Text = $"{accuracy * 100:0.00}%";
+                accuracyText.Text = ScorePanel.Percent(accuracy);
                 rankText.Text = letterOf(rank);
                 rankText.Colour = colourOf(rank);
             }

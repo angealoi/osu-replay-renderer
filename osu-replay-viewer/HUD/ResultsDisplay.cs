@@ -79,7 +79,7 @@ namespace osu_replay_renderer_netcore.HUD
                     Direction = FillDirection.Horizontal,
                     Children = new[]
                     {
-                        createFigure("ACCURACY", $"{score.Accuracy * 100:0.00}%"),
+                        createFigure("ACCURACY", ScorePanel.Percent(score.Accuracy)),
                         createFigure("MAX COMBO", maxCombo > 0 ? $"{score.MaxCombo:N0}x / {maxCombo:N0}x" : $"{score.MaxCombo:N0}x"),
                         createFigure("PP", pp.HasValue ? $"{Math.Round(pp.Value, MidpointRounding.AwayFromZero):N0}" : "-"),
                         createFigure("UR", unstableRate.HasValue ? $"{unstableRate.Value:0.0}" : "-")
@@ -281,21 +281,7 @@ namespace osu_replay_renderer_netcore.HUD
             }
 
             // This play itself when the website has it, otherwise where its score would stand.
-            int own = scores.FindIndex(s => score.OnlineID > 0 && s.ID == (ulong)score.OnlineID);
-
-            // One made in osu!stable goes by the number it was given there.
-            if (own < 0 && score.LegacyOnlineID > 0)
-                own = scores.FindIndex(s => s.LegacyScoreId == (ulong)score.LegacyOnlineID);
-            if (own < 0 && player != null)
-                own = scores.FindIndex(s => s.UserID == player.OnlineID && s.TotalScore == score.TotalScore);
-
-            // Its replay has no number when it was saved before the score was sent, and its score
-            // is worked out differently there and here. When it was made and its combo tell it.
-            if (own < 0 && player != null && score.OnlineID <= 0 && score.LegacyOnlineID <= 0)
-            {
-                own = scores.FindIndex(s => s.LegacyScoreId != null && s.UserID == player.OnlineID && s.MaxCombo == score.MaxCombo
-                                            && Math.Abs((s.EndedAt - score.Date).TotalSeconds) < 60);
-            }
+            int own = OwnEntry.Find(scores, score, player);
 
             bool onBoard = own >= 0;
             int standing = onBoard ? own
@@ -453,7 +439,7 @@ namespace osu_replay_renderer_netcore.HUD
                         X = -8,
                         Font = OsuFont.GetFont(size: 12),
                         Colour = OsuColour.Gray(0.75f),
-                        Text = $"{entry.Accuracy * 100:0.00}%"
+                        Text = ScorePanel.Percent(entry.Accuracy)
                     }
                 }
             }

@@ -37,7 +37,7 @@ namespace OsuReplayRendererGui
         public string DateText => Date.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
         public string Song => $"{Artist} - {Title} [{Difficulty}]";
         public string ModsText => Mods.Length == 0 ? "-" : string.Join(" ", Mods);
-        public string AccuracyText => $"{Accuracy * 100:F2}%";
+        public string AccuracyText => $"{Math.Floor(Accuracy * 10000) / 100:F2}%";
         public string ScoreText => TotalScore.ToString("N0");
         public string ComboText => $"{MaxCombo}x";
         public string StarText => StarRating > 0 ? $"{StarRating:F2}" : "-";

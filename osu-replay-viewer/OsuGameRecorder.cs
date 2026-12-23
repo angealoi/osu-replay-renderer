@@ -161,7 +161,8 @@ namespace osu_replay_renderer_netcore
         /// Apply <see cref="SettingOverrides"/>. Values are given as text and parsed by
         /// each setting itself, so anything the game has a setting for can be set.
         /// </summary>
-        private bool applySettings()
+        /// <returns>What is wrong with them, or null when all is well.</returns>
+        private string applySettings()
         {
             var store = (System.Collections.IDictionary)typeof(osu.Framework.Configuration.ConfigManager<osu.Game.Configuration.OsuSetting>)
                 .GetField("ConfigStore", BindingFlags.NonPublic | BindingFlags.Instance)
@@ -176,8 +177,7 @@ namespace osu_replay_renderer_netcore
             {
                 if (!Enum.TryParse(name, true, out osu.Game.Configuration.OsuSetting key) || !store.Contains(key))
                 {
-                    Console.Error.WriteLine($"Unknown setting: {name}");
-                    return false;
+                    return $"Unknown setting: {name}";
                 }
 
                 try
@@ -186,12 +186,11 @@ namespace osu_replay_renderer_netcore
                 }
                 catch (Exception e) when (e is FormatException || e is ArgumentException || e is InvalidCastException || e is OverflowException)
                 {
-                    Console.Error.WriteLine($"Setting {name} does not accept the value '{value}': {e.Message}");
-                    return false;
+                    return $"Setting {name} does not accept the value '{value}': {e.Message}";
                 }
             }
 
-            return true;
+            return null;
         }
 
         /// <summary>
@@ -271,6 +270,10 @@ namespace osu_replay_renderer_netcore
 
             // Played from where the installed game keeps it, when that can be done.
             if (playInPlace(library, beatmapMd5)) return;
+
+            using var turn = DataFolder.OneAtATime();
+            // Another part of this render may have brought it in while this one waited.
+            refreshDatabase();
 
             var known = BeatmapManager.QueryBeatmap(b => b.MD5Hash == beatmapMd5);
 
@@ -496,6 +499,7 @@ namespace osu_replay_renderer_netcore
 
             try
             {
+                using var turn = DataFolder.OneAtATime();
                 using FileStream picture = File.OpenRead(source);
                 BeatmapManager.AddFile(set, picture, filename);
                 Console.WriteLine("Background restored: " + filename);
@@ -620,6 +624,7 @@ namespace osu_replay_renderer_netcore
             if (archive.Length <= 22) return SkinManager.Query(s => s.Name == name);
 
             Console.WriteLine("@stage Importing skin");
+            using var turn = DataFolder.OneAtATime();
             var imported = SkinManager.Import(new KeptImport(archive, name + ".osk")).GetAwaiter().GetResult();
             refreshDatabase();
             return imported;
@@ -646,9 +651,9 @@ namespace osu_replay_renderer_netcore
             Console.WriteLine($"Importing beatmap: {path}");
             // Importing by path makes the game delete the source file afterwards;
             // handing over a stream leaves the user's file where it is.
+            using var turn = DataFolder.OneAtATime();
             using var stream = File.OpenRead(path);
             var imported = BeatmapManager.Import(new KeptImport(stream, Path.GetFileName(path))).GetAwaiter().GetResult();
-            if (imported == null) Console.Error.WriteLine("The beatmap could not be imported.");
             refreshDatabase();
             return imported;
         }
@@ -658,13 +663,9 @@ namespace osu_replay_renderer_netcore
         
         public Live<SkinInfo> ImportSkin(string skinPath)
         {
-            
-            if (!File.Exists(skinPath))
-            {
-                Logger.Log($"Skin file not found: {skinPath}", LoggingTarget.Runtime, LogLevel.Error);
-                GracefullyExit();
-                return null;
-            }
+            if (!File.Exists(skinPath)) return null;
+
+            using var turn = DataFolder.OneAtATime();
             using var stream = File.OpenRead(skinPath);
             var skin = SkinManager.Import(new KeptImport(stream, Path.GetFileName(skinPath))).GetAwaiter().GetResult();
             return skin;
@@ -694,7 +695,7 @@ namespace osu_replay_renderer_netcore
                 importedSet = importBeatmap(BeatmapImportPath);
                 if (importedSet == null)
                 {
-                    GracefullyExit();
+                    recordHost.Fail("The beatmap file could not be imported; it may be damaged.");
                     return;
                 }
             }
@@ -707,12 +708,7 @@ namespace osu_replay_renderer_netcore
                     scoreInfo = ScoreManager.Query(v => v.ID == ReplayOfflineScoreID);
                     if (scoreInfo == null)
                     {
-                        Console.Error.WriteLine();
-                        Console.Error.WriteLine("Unable to find local replay: " + ReplayOfflineScoreID);
-                        Console.Error.WriteLine("- Make sure the replay ID exists when you use --list argument");
-                        Console.Error.WriteLine("- You could have deleted that replay in your osu!lazer installation");
-                        Console.Error.WriteLine();
-                        GracefullyExit();
+                        recordHost.Fail($"Replay {ReplayOfflineScoreID} is not in this program's own library.");
                         return;
                     }
                     score = ScoreManager.GetScore(scoreInfo);
@@ -721,11 +717,7 @@ namespace osu_replay_renderer_netcore
                     scoreInfo = ScoreManager.Query(v => v.OnlineID == ReplayOnlineScoreID);
                     if (scoreInfo == null)
                     {
-                        Console.Error.WriteLine();
-                        Console.Error.WriteLine("Unable to find local replay with online ID = " + ReplayOnlineScoreID);
-                        Console.Error.WriteLine("- Make sure you have downloaded that replay");
-                        Console.Error.WriteLine();
-                        GracefullyExit();
+                        recordHost.Fail($"The replay with online ID {ReplayOnlineScoreID} is not in this program's own library.");
                         return;
                     }
                     score = ScoreManager.GetScore(scoreInfo);
@@ -739,9 +731,7 @@ namespace osu_replay_renderer_netcore
                         : BeatmapManager.QueryBeatmap(v => v.OnlineID == ReplayAutoBeatmapID);
                     if (beatmapInfo == null)
                     {
-                        Console.Error.WriteLine("Beatmap not found: " + ReplayAutoBeatmapID);
-                        Console.Error.WriteLine("Please make sure the beatmap is imported in your osu!lazer installation");
-                        GracefullyExit();
+                        recordHost.Fail($"Beatmap {ReplayAutoBeatmapID} is not in this program's own library.");
                         return;
                     }
 
@@ -767,15 +757,19 @@ namespace osu_replay_renderer_netcore
                     using (var library = Lazer.LazerLibrary.Open(LazerDataFolder))
                     {
                         ReplayFileLocation = library.GetReplayPath(ReplayOfflineScoreID);
-                        if (ReplayFileLocation == null)
-                        {
-                            Console.Error.WriteLine("Unable to find the replay file of score " + ReplayOfflineScoreID + " in the osu!lazer library.");
-                            GracefullyExit();
-                            return;
-                        }
 
-                        ensureBeatmapFromLazer(library, Lazer.LazerLibrary.ReadReplayBeatmapHash(ReplayFileLocation));
-                        lazerUserId = library.GetScoreUserId(ReplayOfflineScoreID);
+                        if (ReplayFileLocation != null)
+                        {
+                            ensureBeatmapFromLazer(library, Lazer.LazerLibrary.ReadReplayBeatmapHash(ReplayFileLocation));
+                            lazerUserId = library.GetScoreUserId(ReplayOfflineScoreID);
+                        }
+                    }
+
+                    // Not until the library is closed: this ends the program, and the library may have a copy to clear away.
+                    if (ReplayFileLocation == null)
+                    {
+                        recordHost.Fail("osu!lazer no longer has the file of this replay. Refreshing the list shows what it has.");
+                        return;
                     }
 
                     goto case "file";
@@ -799,9 +793,8 @@ namespace osu_replay_renderer_netcore
                         }
                         catch (LegacyScoreDecoder.BeatmapNotFoundException e)
                         {
-                            Console.Error.WriteLine("Beatmap not found while opening replay: " + e.Message);
-                            Console.Error.WriteLine("Please make sure the beatmap is imported in your osu!lazer installation");
-                            score = null;
+                            recordHost.Fail("The beatmap of this replay was not found. It has to be in osu!lazer, or be given as an .osz file.", e);
+                            return;
                         }
                         catch (Exception e)
                         {
@@ -815,9 +808,7 @@ namespace osu_replay_renderer_netcore
 
             if (score == null)
             {
-                Console.Error.WriteLine("Unable to open: Score not found in osu!lazer installation");
-                Console.Error.WriteLine("Please make sure the score is imported in your osu!lazer installation");
-                GracefullyExit();
+                recordHost.Fail("The replay could not be opened: its file is missing.");
                 return;
             }
 
@@ -931,9 +922,11 @@ namespace osu_replay_renderer_netcore
             config.SetValue(FrameworkSetting.ConfineMouseMode, ConfineMouseMode.Never);
             Audio.Balance.Value = 0;
 
-            if (!applySettings())
+            string wrongSetting = applySettings();
+
+            if (wrongSetting != null)
             {
-                GracefullyExit();
+                recordHost.Fail(wrongSetting);
                 return;
             }
             
@@ -950,19 +943,22 @@ namespace osu_replay_renderer_netcore
 
             if (working == null)
             {
-                var beatmap = BeatmapManager.QueryBeatmap(beatmap => beatmap.ID == score.ScoreInfo.BeatmapInfo.ID);
-
-                // One played from the installed game's files is in no database of ours.
-                if (beatmap == null && isInPlace(score.ScoreInfo.BeatmapInfo))
-                    beatmap = score.ScoreInfo.BeatmapInfo;
-
-                // The website is asked once for the whole video, by the first program.
+                // The website is asked once for the whole video, by the first program, which by
+                // then has also added a missing background.
                 var answers = recordHost.IsPart ? recordHost.AwaitAnswers() : null;
+                if (recordHost.IsPart) refreshDatabase();
+
+                // One played from the installed game's files is in no database of ours. And one
+                // that another part has brought in again meanwhile, now that it has a background,
+                // is not found either, but can still be played.
+                BeatmapInfo find() => BeatmapManager.QueryBeatmap(b => b.ID == score.ScoreInfo.BeatmapInfo.ID) ?? score.ScoreInfo.BeatmapInfo;
+
+                var beatmap = find();
 
                 if (restoreBackground(beatmap))
                 {
                     refreshDatabase();
-                    beatmap = BeatmapManager.QueryBeatmap(b => b.ID == score.ScoreInfo.BeatmapInfo.ID);
+                    beatmap = find();
                 }
 
                 using (Online.OsuApi api = !recordHost.IsPart ? Online.OsuApi.FromEnvironment() : answers != null ? new Online.OsuApi(answers) : null)
@@ -977,10 +973,7 @@ namespace osu_replay_renderer_netcore
                 // at once with nothing to say why; better to stop here and say it.
                 if (working.Beatmap.HitObjects.Count == 0)
                 {
-                    Console.Error.WriteLine("@error The beatmap could not be read: its file is missing from the data folder or holds no notes.");
-                    Console.Error.WriteLine("Deleting the 'data' folder beside the program makes it fetch everything afresh.");
-                    Environment.ExitCode = 1;
-                    GracefullyExit();
+                    recordHost.Fail("The beatmap could not be read: its file is missing from the data folder or holds no notes. Deleting the 'data' folder beside the program makes it fetch everything afresh.");
                     return;
                 }
             }
@@ -988,9 +981,11 @@ namespace osu_replay_renderer_netcore
             Beatmap.Value = working;
             SelectedMods.Value = score.ScoreInfo.Mods;
             
-            Console.WriteLine("Decoding audio...");
-            // The layout editor makes no sound and writes no audio.
-            DecodedAudio = HudEditMode ? null : FFmpegAudioDecoder.Decode(GetCurrentBeatmapAudioPath());
+            // The layout editor writes no audio, and only the first of a video's parts places the
+            // song: an hour of it takes more than a gigabyte, which is not to be held by each.
+            bool placesSong = !HudEditMode && !recordHost.IsPart;
+            if (placesSong) Console.WriteLine("Decoding audio...");
+            DecodedAudio = !placesSong ? null : FFmpegAudioDecoder.Decode(GetCurrentBeatmapAudioPath());
             recordHost.AudioTrack = DecodedAudio;
 
             Player = new RecorderReplayPlayer(score)
@@ -1017,8 +1012,7 @@ namespace osu_replay_renderer_netcore
 
                 if (skin is null)
                 {
-                    Logger.Log("Skin not found.", LoggingTarget.Runtime, LogLevel.Error);
-                    GracefullyExit();
+                    recordHost.Fail($"The skin was not found: {Skin}");
                     return;
                 }
                 SelectSkin(skin);

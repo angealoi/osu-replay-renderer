@@ -565,10 +565,8 @@ namespace osu_replay_renderer_netcore.HUD
             };
 
             double total = (endTime - startTime) / rate;
-            // Other modes' skills can leave out more than the first object, which can stand well ahead of the rest.
-            int before = gameplayState.Ruleset.RulesetInfo.OnlineID == 0
-                ? 0
-                : (int)Math.Max(0, (times[0] - startTime / rate) / section_length);
+            // The skills say nothing of the first object or two, which can stand well ahead of the rest.
+            int before = (int)Math.Max(0, (times[0] - startTime / rate) / section_length);
             int sections = (int)Math.Floor((times[count - 1] - times[0]) / section_length) + 1;
             double[] points = new double[Math.Max(before + sections, (int)Math.Ceiling(total / section_length))];
 

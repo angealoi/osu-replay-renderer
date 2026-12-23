@@ -20,7 +20,7 @@ namespace osu_replay_renderer_netcore.Audio
             Buffer = buffer;
         }
 
-        public void Mix(AudioBuffer sample, double startSec)
+        public void Mix(AudioBuffer sample, double startSec, double left = 1, double right = 1)
         {
             if (sample == null) return;
 
@@ -32,7 +32,7 @@ namespace osu_replay_renderer_netcore.Audio
                 {
                     if (bufferStartSample + i >= Buffer.Samples) return;
                     for (int ch = 0; ch < Format.Channels; ch++)
-                        Buffer[ch, bufferStartSample + i] += sample[ch, i];
+                        Buffer[ch, bufferStartSample + i] += (float)(sample[ch, i] * (ch == 0 ? left : right));
                 }
             }
             else
@@ -42,7 +42,7 @@ namespace osu_replay_renderer_netcore.Audio
                 {
                     if (bufferStartSample + i >= Buffer.Samples) return;
                     for (int ch = 0; ch < Format.Channels; ch++)
-                        Buffer[ch, bufferStartSample + i] += sample.Resample(ch, Format.SampleRate, i);
+                        Buffer[ch, bufferStartSample + i] += (float)(sample.Resample(ch, Format.SampleRate, i) * (ch == 0 ? left : right));
                 }
             }
         }

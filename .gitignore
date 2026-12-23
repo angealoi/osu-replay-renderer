@@ -179,6 +179,9 @@ DocProject/Help/html
 # Click-Once directory
 publish/
 
+# Where the readme builds to. Running the program there puts its settings and videos in it.
+/dist/
+
 # Publish Web Output
 *.[Pp]ublish.xml
 *.azurePubxml

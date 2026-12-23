@@ -3,6 +3,7 @@ using osu.Framework.Graphics;
 using osu.Framework.Graphics.Colour;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
+using osu.Game.Rulesets.Osu;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Sprites;
 using osu.Game.Screens.Play.HUD;
@@ -85,12 +86,14 @@ namespace osu_replay_renderer_netcore.HUD
 
             var triggers = controller.Triggers.ToList();
 
-            // The osu! ruleset calls its two buttons B1 and B2; the counter calls them K1 and K2.
-            bool renameButtons = triggers.Count >= 2 && triggers[0].Name == "B1" && triggers[1].Name == "B2";
-
             for (int i = 0; i < triggers.Count; i++)
             {
-                string name = renameButtons && i < 2 ? $"K{i + 1}" : triggers[i].Name;
+                // The game numbers the keys of every mode B1, B2 and so on; the counter calls them K1, K2.
+                string name = triggers[i].Name;
+                // Not osu!'s third, though: that one is for smoke.
+                bool smoke = triggers[i] is KeyCounterActionTrigger<OsuAction> { Action: OsuAction.Smoke };
+                if (!smoke && name.Length > 1 && name[0] == 'B' && int.TryParse(name.AsSpan(1), out int number)) name = $"K{number}";
+
                 var row = new Row(name) { Y = i * row_pitch + (row_pitch - row_height) / 2 };
 
                 rows.Add(row);

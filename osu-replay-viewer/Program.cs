@@ -536,11 +536,16 @@ namespace osu_replay_renderer_netcore
 
                 string audioOutput = null;
 
+                int parent = 0;
+                string segment = editing ? null : ReplayRecordGameHost.ReadSegment(out parent);
+
                 if (!editing)
                 {
-                    if (!CLIUtils.AskFileDelete(alwaysYes.Triggered, recordOutput[0])) return 0;
                     audioOutput = recordAudioOutput.ProcessedParameters.Length > 0 ? recordAudioOutput[0] : (recordOutput[0] + ".wav");
-                    if (!CLIUtils.AskFileDelete(alwaysYes.Triggered, audioOutput)) return 0;
+
+                    // The parts write neither file, and the one that started them has asked.
+                    if (segment == null
+                        && !(CLIUtils.AskOverwrite(alwaysYes.Triggered, recordOutput[0]) && CLIUtils.AskOverwrite(alwaysYes.Triggered, audioOutput))) return 0;
                 }
 
                 game.ResultsScreenSeconds = Math.Max(0, ParseNumberOrThrow(resultsSeconds[0]));
@@ -550,7 +555,14 @@ namespace osu_replay_renderer_netcore
 
                 if (applySkin.Triggered)
                 {
-                    game.SkinActionType = (SkinAction)Enum.Parse(typeof(SkinAction), applySkin[0][0].ToString().ToUpper() + applySkin[0].Substring(1));
+                    if (!Enum.TryParse(applySkin[0], true, out SkinAction action)) throw new CLIException
+                    {
+                        Cause = "Command-line Arguments (Options)",
+                        DisplayMessage = $"Unknown skin type: {applySkin[0]}",
+                        Suggestions = new[] { "Available types: " + string.Join("/", Enum.GetNames<SkinAction>()).ToLowerInvariant() }
+                    };
+
+                    game.SkinActionType = action;
                     game.Skin = applySkin[1];
                 }
 
@@ -568,9 +580,6 @@ namespace osu_replay_renderer_netcore
                 int blending = editing ? 1 : Math.Clamp(ParseIntOrThrow(ffmpegFramesBlending[0]), 1, 64);
                 // What an earlier version kept elsewhere is brought over before the game opens it.
                 _ = DataFolder.Path;
-
-                int parent = 0;
-                string segment = editing ? null : ReplayRecordGameHost.ReadSegment(out parent);
 
                 // Once for a render, before its parts have anything of their own there.
                 if (segment == null) DataFolder.Tidy();

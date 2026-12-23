@@ -16,7 +16,7 @@ namespace osu_replay_renderer_netcore.Audio
         private const double fade = 0.005;
 
         private readonly AudioBuffer source;
-        private readonly List<(double time, double volume, double frequency)> points = new();
+        private readonly List<(double time, double left, double right, double frequency)> points = new();
 
         /// <summary>When it began, in seconds of the video.</summary>
         public double Start { get; }
@@ -28,10 +28,10 @@ namespace osu_replay_renderer_netcore.Audio
         }
 
         /// <summary>Note how it sounds at a moment.</summary>
-        public void Follow(double time, double volume, double frequency)
+        public void Follow(double time, double left, double right, double frequency)
         {
             if (points.Count > 0 && time <= points[^1].time) points.RemoveAt(points.Count - 1);
-            points.Add((time, volume, frequency));
+            points.Add((time, left, right, frequency));
         }
 
         /// <summary>
@@ -62,8 +62,9 @@ namespace osu_replay_renderer_netcore.Audio
 
                 if (i >= 0)
                 {
-                    double volume = a.volume + (b.volume - a.volume) * part;
-                    if (stops) volume *= Math.Min(1, (double)(result.Samples - i) / (fade * sample_rate));
+                    double left = a.left + (b.left - a.left) * part;
+                    double right = a.right + (b.right - a.right) * part;
+                    double ending = stops ? Math.Min(1, (double)(result.Samples - i) / (fade * sample_rate)) : 1;
 
                     int at = (int)position;
                     int after = at + 1 < source.Samples ? at + 1 : 0;
@@ -72,7 +73,7 @@ namespace osu_replay_renderer_netcore.Audio
                     for (int channel = 0; channel < 2; channel++)
                     {
                         int c = Math.Min(channel, source.Format.Channels - 1);
-                        result[channel, (int)i] = (float)((source[c, at] * (1 - mix) + source[c, after] * mix) * volume);
+                        result[channel, (int)i] = (float)((source[c, at] * (1 - mix) + source[c, after] * mix) * (channel == 0 ? left : right) * ending);
                     }
                 }
 

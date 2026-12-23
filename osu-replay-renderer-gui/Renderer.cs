@@ -66,7 +66,8 @@ namespace OsuReplayRendererGui
 
         /// <summary>
         /// Render a replay. Returns the path of the finished video, or null if the
-        /// renderer ended without producing one.
+        /// renderer ended without producing one. For the layout editor it is not a path, and
+        /// null when the editor never opened.
         /// </summary>
         public async Task<string?> RenderAsync(IEnumerable<string> arguments)
         {
@@ -84,6 +85,8 @@ namespace OsuReplayRendererGui
                     Stage?.Invoke(line["@stage ".Length..]);
                 else if (line.StartsWith("@done ", StringComparison.Ordinal))
                     finished = line["@done ".Length..];
+                else if (line == "@editing")
+                    finished = line;
                 else
                     Log?.Invoke(line);
             });

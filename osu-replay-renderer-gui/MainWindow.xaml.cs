@@ -187,6 +187,9 @@ namespace OsuReplayRendererGui
 
         #region Library
 
+        /// <summary>Whether the game's library could be read, and so beatmaps can be had from it.</summary>
+        private bool libraryRead;
+
         private async Task refreshLibraryAsync()
         {
             setBusy(true, "osu!lazer 라이브러리를 읽는 중...");
@@ -197,6 +200,7 @@ namespace OsuReplayRendererGui
                 LibraryListing listing = await renderer.ListLibraryAsync(settings.LazerFolder);
 
                 LazerFolderBox.Text = listing.DataFolder;
+                libraryRead = true;
 
                 scores.Clear();
                 foreach (ScoreRow row in listing.Scores) scores.Add(row);
@@ -213,6 +217,7 @@ namespace OsuReplayRendererGui
             catch (Exception e)
             {
                 scores.Clear();
+                libraryRead = false;
                 LazerFolderBox.Text = settings.LazerFolder ?? "";
                 showEmpty("osu!lazer 라이브러리를 읽지 못했습니다.\n'찾아보기'로 osu!lazer 데이터 폴더(client.realm이 있는 폴더)를 지정하거나, 리플레이 파일을 직접 열어 주세요.");
                 setBusy(false, "라이브러리를 읽지 못했습니다: " + firstLine(e.Message));
@@ -254,6 +259,13 @@ namespace OsuReplayRendererGui
             var dialog = new OpenFolderDialog { Title = "osu!lazer 데이터 폴더 선택 (client.realm이 있는 폴더)" };
             if (dialog.ShowDialog(this) != true) return;
 
+            // The game's own folder may only point to where its data was moved, with a storage.ini.
+            if (!File.Exists(Path.Combine(dialog.FolderName, "client.realm")) && !File.Exists(Path.Combine(dialog.FolderName, "storage.ini")))
+            {
+                MessageBox.Show(this, "이 폴더에는 client.realm이 없습니다.\nosu!lazer의 데이터 폴더를 골라 주세요. osu!stable 폴더는 쓸 수 없습니다.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
             settings.LazerFolder = dialog.FolderName;
             await refreshLibraryAsync();
         }
@@ -293,7 +305,7 @@ namespace OsuReplayRendererGui
             string? beatmap = null;
 
             // Without the game's library there is nowhere to get the beatmap from.
-            if (string.IsNullOrEmpty(LazerFolderBox.Text))
+            if (!libraryRead)
             {
                 var beatmapDialog = new OpenFileDialog { Title = "이 리플레이의 비트맵 파일 선택", Filter = "osu! 비트맵 (*.osz)|*.osz" };
                 if (beatmapDialog.ShowDialog(this) != true) return;
@@ -486,8 +498,10 @@ namespace OsuReplayRendererGui
             if (editHudLayout)
             {
                 RenderProgress.Value = 0;
-                setBusy(false, failure == null ? "HUD 배치를 저장했습니다." : "HUD 배치 편집 창을 열지 못했습니다.");
-                if (failure != null) MessageBox.Show(this, "HUD 배치 편집 창을 열지 못했습니다.\n\n" + failure, Title, MessageBoxButton.OK, MessageBoxImage.Error);
+
+                bool opened = failure == null && finished != null;
+                setBusy(false, opened ? "HUD 배치를 저장했습니다." : cancelled ? "취소됨" : "HUD 배치 편집 창을 열지 못했습니다.");
+                if (!opened && !cancelled) MessageBox.Show(this, "HUD 배치 편집 창을 열지 못했습니다.\n\n" + reasonFor(failure), Title, MessageBoxButton.OK, MessageBoxImage.Error);
                 return;
             }
 
@@ -510,11 +524,14 @@ namespace OsuReplayRendererGui
                 RenderProgress.Value = 0;
                 setBusy(false, "렌더링에 실패했습니다.");
 
-                string? reason = recentLog.LastOrDefault(l => l.StartsWith("@error ", StringComparison.Ordinal))?["@error ".Length..];
-                string detail = failure ?? reason ?? string.Join(Environment.NewLine, recentLog.TakeLast(12));
-                MessageBox.Show(this, "렌더링에 실패했습니다.\n\n" + detail, Title, MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(this, "렌더링에 실패했습니다.\n\n" + reasonFor(failure), Title, MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
+
+        /// <summary>What to tell the user when the renderer gave up.</summary>
+        private string reasonFor(string? failure) => failure
+            ?? recentLog.LastOrDefault(l => l.StartsWith("@error ", StringComparison.Ordinal))?["@error ".Length..]
+            ?? string.Join(Environment.NewLine, recentLog.TakeLast(12));
 
         /// <summary>
         /// A render that was cancelled or failed leaves its half-written working files

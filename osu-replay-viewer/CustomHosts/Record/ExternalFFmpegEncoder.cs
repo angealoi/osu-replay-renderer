@@ -229,6 +229,9 @@ namespace osu_replay_renderer_netcore.CustomHosts.Record
             InputStream.Write(buffer);
         }
 
+        /// <summary>What FFmpeg ended with, once it has: anything but 0 means the video is not whole.</summary>
+        public int? ExitCode { get; private set; }
+
         /// <summary>
         /// Signal the end of the video and wait until FFmpeg has finished writing it.
         /// </summary>
@@ -239,6 +242,7 @@ namespace osu_replay_renderer_netcore.CustomHosts.Record
             InputStream.Flush();
             FFmpeg.StandardInput.Close();
             FFmpeg.WaitForExit();
+            ExitCode = FFmpeg.ExitCode;
             FFmpeg = null;
         }
     }

@@ -120,6 +120,9 @@ namespace osu_replay_renderer_netcore.CustomHosts
             public long Progress;
             public long Frames = -1;
             public bool Ended;
+
+            /// <summary>When the song began, in seconds of the video, and how fast it is played.</summary>
+            public (double at, double frequency, double tempo)? Song;
             public readonly List<string> Errors = new List<string>();
         }
 
@@ -295,11 +298,15 @@ namespace osu_replay_renderer_netcore.CustomHosts
                 part.Ended = words[2] == "1";
                 part.Frames = frames;
             }
+            else if (words[0] == "@song" && words.Length > 3)
+                part.Song = (number(words[1]), number(words[2]), number(words[3]));
             else if (words[0] == "@error")
                 lock (part.Errors) part.Errors.Add(line.Substring(7));
             else if (words[0] == "Timing:" || words[0] == "Reached" || words[0] == "Video:")
                 Console.WriteLine($"Part from frame {part.Start}: {line}");
         }
+
+        private static double number(string word) => double.Parse(word, CultureInfo.InvariantCulture);
 
         private long progressOfParts => parts.Sum(p => Interlocked.Read(ref p.Progress));
 
@@ -508,6 +515,8 @@ namespace osu_replay_renderer_netcore.CustomHosts
             if (frames > 0)
             {
                 AudioBuffer audio = mixAudio(0);
+
+                audioBegun = true;
 
                 using (var stream = new FileStream(AudioOutput, FileMode.Create))
                     stream.Write(MemoryMarshal.AsBytes(audio.Data.AsSpan()));

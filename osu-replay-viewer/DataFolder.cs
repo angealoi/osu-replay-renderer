@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading;
 
 namespace osu_replay_renderer_netcore
 {
@@ -47,6 +48,60 @@ namespace osu_replay_renderer_netcore
             }
         }
 
+        /// <summary>
+        /// Wait until no other running copy of this program is adding files here, and keep
+        /// them from it until the result is disposed, on the same thread. The parts of a render
+        /// want the same beatmap at the same moment, and trip over one another's files.
+        /// </summary>
+        public static IDisposable OneAtATime()
+        {
+            byte[] id = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Path.ToUpperInvariant()));
+
+            Mutex mutex;
+
+            try
+            {
+                mutex = new Mutex(false, "osu-replay-renderer-adding-" + Convert.ToHexString(id));
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Held by one that runs as administrator. It has to do without, as it always did.
+                return null;
+            }
+
+            bool held;
+
+            try
+            {
+                held = mutex.WaitOne(TimeSpan.FromMinutes(2));
+            }
+            catch (AbandonedMutexException)
+            {
+                // The one that had it was ended; it is ours now.
+                held = true;
+            }
+
+            return new Turn(mutex, held);
+        }
+
+        private sealed class Turn : IDisposable
+        {
+            private readonly Mutex mutex;
+            private readonly bool held;
+
+            public Turn(Mutex mutex, bool held)
+            {
+                this.mutex = mutex;
+                this.held = held;
+            }
+
+            public void Dispose()
+            {
+                if (held) mutex.ReleaseMutex();
+                mutex.Dispose();
+            }
+        }
+
         /// <summary>How many runs' worth of the game's logs are kept.</summary>
         private const int runs_of_logs_kept = 3;
 
@@ -86,6 +141,21 @@ namespace osu_replay_renderer_netcore
                 foreach (FileInfo file in new DirectoryInfo(Path).GetFiles("_*.ini_*"))
                 {
                     if (DateTime.UtcNow - file.LastWriteTimeUtc > TimeSpan.FromMinutes(10)) remove(file);
+                }
+
+                // Copies of the installed game's database that a program was ended before it could
+                // clear away. They are as large as the original. One still open cannot be removed.
+                var copies = new DirectoryInfo(Lazer.LazerLibrary.CopyFolder);
+
+                if (copies.Exists)
+                {
+                    foreach (DirectoryInfo copy in copies.GetDirectories(Lazer.LazerLibrary.OWN_COPY_PREFIX + "*"))
+                    {
+                        if (DateTime.UtcNow - copy.CreationTimeUtc <= TimeSpan.FromMinutes(10)) continue;
+
+                        foreach (FileInfo file in copy.GetFiles("*", SearchOption.AllDirectories)) remove(file);
+                        if (!copy.EnumerateFiles("*", SearchOption.AllDirectories).Any()) copy.Delete(true);
+                    }
                 }
             }
             catch (Exception)

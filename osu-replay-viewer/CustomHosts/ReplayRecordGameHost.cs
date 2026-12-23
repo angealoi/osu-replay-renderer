@@ -119,17 +119,26 @@ namespace osu_replay_renderer_netcore.CustomHosts
         /// </summary>
         public void SamplePlayed(ISample sample)
         {
-            {
-                if (!InSegment || sample == null) return;
+            if (!InSegment || sample == null) return;
 
-                AudioJournal.SampleAt(AudioTimeSeconds, sample, buff =>
-                {
-                    buff = buff.CreateCopy();
-                    if (sample.AggregateFrequency.Value != 1) buff.SoundTouchAll(p => p.Pitch = sample.Frequency.Value * sample.AggregateFrequency.Value);
-                    buff.Process(x => x * sample.Volume.Value * sample.AggregateVolume.Value * EffectVolume);
-                    return buff;
-                });
-            }
+            AudioBuffer buffer = AudioJournal.BufferOf(sample);
+            if (buffer == null) return;
+
+            double pitch = sample.AggregateFrequency.Value == 1 ? 1 : sample.Frequency.Value * sample.AggregateFrequency.Value;
+            double volume = sample.Volume.Value * sample.AggregateVolume.Value * EffectVolume;
+            var (left, right) = sidesOf(sample);
+
+            AudioJournal.BufferAt(AudioTimeSeconds, AudioJournal.Pitched(buffer, pitch), volume * left, volume * right);
+        }
+
+        /// <summary>
+        /// How loud a sound is on either side: the game puts what is hit at one side of the
+        /// field a little to that side. As the audio library does it, the other side is turned down.
+        /// </summary>
+        private static (double left, double right) sidesOf(ISample sample)
+        {
+            double balance = Math.Clamp(sample.AggregateBalance.Value, -1, 1);
+            return (Math.Min(1, 1 - balance), Math.Min(1, 1 + balance));
         }
 
         /// <summary>Sounds being repeated at the moment.</summary>
@@ -155,7 +164,12 @@ namespace osu_replay_renderer_netcore.CustomHosts
 
         /// <summary>Note how a repeated sound sounds at the moment.</summary>
         public void LoopContinues(LoopingSound loop, ISample sample)
-            => loop.Follow(OutputTimeSeconds, sample.AggregateVolume.Value * EffectVolume, sample.AggregateFrequency.Value);
+        {
+            double volume = sample.AggregateVolume.Value * EffectVolume;
+            var (left, right) = sidesOf(sample);
+
+            loop.Follow(OutputTimeSeconds, volume * left, volume * right, sample.AggregateFrequency.Value);
+        }
 
         /// <summary>Note that a repeated sound was stopped, and put it into the output audio.</summary>
         public void LoopEnded(LoopingSound loop)
@@ -184,7 +198,10 @@ namespace osu_replay_renderer_netcore.CustomHosts
         {
             songBegun = true;
 
-            // The music is one piece over the whole video; the first program places it.
+            // The music is one piece over the whole video; the first program places it. That one
+            // can be done before the song begins, when much comes before it, and is told when it did.
+            if (IsPart) Console.WriteLine(FormattableString.Invariant($"@song {outputSeconds:R} {frequency:R} {tempo:R}"));
+
             if (AudioTrack == null || IsPart) return;
 
             Console.WriteLine($"Audio Rendering: music starts at {outputSeconds:F3}s (frequency x{frequency:F3}, tempo x{tempo:F3})");
@@ -510,7 +527,13 @@ namespace osu_replay_renderer_netcore.CustomHosts
 
             // The older way, one frame at a time. Where FFmpeg was started expecting finished
             // frames, only every so-many-th drawn frame is one, and there is no motion blur.
-            if (Encoder.BlendedBeforehand && CapturedFrames++ % Math.Max(Encoder.FramesBlending, 1) != 0) return;
+            if (Encoder.BlendedBeforehand)
+            {
+                long drawn = CapturedFrames++;
+
+                // Those drawn ahead of this program's stretch are thrown away here as well.
+                if (drawn % step != 0 || drawn / step < discarded) return;
+            }
 
             using Image<Rgba32> frame = takeScreenshot();
 
@@ -564,9 +587,12 @@ namespace osu_replay_renderer_netcore.CustomHosts
 
             remove(video);
             remove(list);
-            remove(AudioOutput);
+            if (audioBegun) remove(AudioOutput);
             remove(joined);
         }
+
+        /// <summary>Whether the file at <see cref="AudioOutput"/> is this program's doing.</summary>
+        private bool audioBegun;
 
         private int failed;
 
@@ -625,20 +651,65 @@ namespace osu_replay_renderer_netcore.CustomHosts
         /// Give the finished video its name. A program that looks through new files can be
         /// holding it for a moment, which is no reason to lose a whole render.
         /// </summary>
-        private static void giveName(string joined, string final)
+        /// <returns>The name it got: another one when a file of that name is there and will not give way.</returns>
+        private static string giveName(string joined, string final)
         {
             for (int attempt = 1; ; attempt++)
             {
                 try
                 {
                     File.Move(joined, final, true);
-                    return;
+                    return final;
                 }
-                catch (Exception e) when (attempt < 100 && (e is IOException || e is UnauthorizedAccessException))
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
                 {
-                    Thread.Sleep(100);
+                    if (attempt < 100)
+                    {
+                        Thread.Sleep(100);
+                        continue;
+                    }
+
+                    if (!File.Exists(final)) throw;
+
+                    string other = freeName(final);
+                    File.Move(joined, other);
+                    Console.Error.WriteLine($"{final} could not be replaced ({e.Message}), so the video has another name.");
+                    return other;
                 }
             }
+        }
+
+        /// <summary>A name like the given one that no file has.</summary>
+        private static string freeName(string path)
+        {
+            string other = path;
+
+            for (int i = 2; File.Exists(other); i++)
+                other = Path.Combine(Path.GetDirectoryName(path) ?? "", $"{Path.GetFileNameWithoutExtension(path)} ({i}){Path.GetExtension(path)}");
+
+            return other;
+        }
+
+        /// <summary>
+        /// Open the file the sound is written to. One of that name from before may be playing
+        /// somewhere, which is no reason to lose the video either.
+        /// </summary>
+        private FileStream createAudioFile()
+        {
+            FileStream stream;
+
+            try
+            {
+                stream = new FileStream(AudioOutput, FileMode.Create);
+            }
+            catch (Exception e) when (File.Exists(AudioOutput) && (e is IOException || e is UnauthorizedAccessException))
+            {
+                AudioOutput = freeName(AudioOutput);
+                stream = new FileStream(AudioOutput, FileMode.CreateNew);
+            }
+
+            audioBegun = true;
+            return stream;
         }
 
         private void finishRecording()
@@ -657,6 +728,11 @@ namespace osu_replay_renderer_netcore.CustomHosts
             }
 
             Encoder.Finish();
+
+            // Out of room at the very end, for one: every frame was taken, and yet the file is not whole.
+            if (Encoder.ExitCode is not (null or 0))
+                throw new IOException($"FFmpeg could not write the video to its end (exit code {Encoder.ExitCode}).");
+
             Console.WriteLine($"Video: {CapturedFrames} frames written.");
             Console.WriteLine($"Audio: {AudioJournal.JournalElements.Count} sounds placed.");
 
@@ -682,6 +758,9 @@ namespace osu_replay_renderer_netcore.CustomHosts
 
             Console.WriteLine("@stage Mixing audio");
 
+            if (!songBegun && parts.Select(p => p.Song).FirstOrDefault(s => s != null) is { } song)
+                PlaceTrack(song.at, song.frequency, song.tempo);
+
             double fps = Encoder.FPS;
             int rate = 44100 * 2;
             double longest = others.Count == 0 ? 0 : others.Max(p => p.Start / fps + (double)audioLength(p) / rate);
@@ -693,7 +772,7 @@ namespace osu_replay_renderer_netcore.CustomHosts
 
             audio.Process(x => Math.Tanh(x));
 
-            using (var stream = new FileStream(AudioOutput, FileMode.Create))
+            using (FileStream stream = createAudioFile())
                 audio.WriteWave(stream);
 
             string video = Encoder.OutputPath;
@@ -718,6 +797,7 @@ namespace osu_replay_renderer_netcore.CustomHosts
                         UseShellExecute = false,
                         FileName = FFmpegProgram.Executable,
                         CreateNoWindow = true,
+                        RedirectStandardError = true,
                     }
                 };
 
@@ -733,23 +813,35 @@ namespace osu_replay_renderer_netcore.CustomHosts
                     ffmpeg.StartInfo.ArgumentList.Add(a);
 
                 ffmpeg.Start();
+                string said = ffmpeg.StandardError.ReadToEnd().Trim();
                 ffmpeg.WaitForExit();
 
-                if (ffmpeg.ExitCode == 0)
-                {
-                    giveName(joined, final);
-                    File.Delete(video);
-                    File.Delete(AudioOutput);
-                    remove(list);
-                    stopParts();
-                    Finished = true;
-                    Console.WriteLine($"@done {Path.GetFullPath(final)}");
-                }
-                else
+                if (said.Length > 0) Console.Error.WriteLine(said);
+
+                if (ffmpeg.ExitCode != 0)
                 {
                     remove(joined);
-                    Console.Error.WriteLine($"FFmpeg failed to combine the files (exit code {ffmpeg.ExitCode}). Kept: {video}, {AudioOutput}");
+
+                    // Both are whole, and may be all there is of hours of rendering. The window
+                    // clears them away itself, so this is not among what it is told.
+                    if (others.Count == 0)
+                    {
+                        Encoder = null;
+                        Console.Error.WriteLine($"Kept: {video}, {AudioOutput}");
+                    }
+
+                    throw new IOException($"FFmpeg could not combine the video and the audio (exit code {ffmpeg.ExitCode}). {said.Split('\n')[^1].Trim()}".Trim());
                 }
+
+                final = giveName(joined, final);
+
+                // The video is made. What cannot be cleared away now is no reason to call it failed.
+                Finished = true;
+                remove(video);
+                remove(AudioOutput);
+                remove(list);
+                stopParts();
+                Console.WriteLine($"@done {Path.GetFullPath(final)}");
             }
 
             Encoder = null;
