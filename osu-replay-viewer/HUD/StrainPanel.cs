@@ -58,12 +58,50 @@ namespace osu_replay_renderer_netcore.HUD
         /// The skills the graph shows, back to front, by the name the ruleset gives them:
         /// the colour of each and how see-through it is, so that the ones behind show.
         /// </summary>
-        private static readonly (string Skill, string Label, Color4 Colour, float Opacity)[] layers =
+        private (string Skill, string Label, Color4 Colour, float Opacity)[] layers;
+
+        private static (string, string, Color4, float)[] layersOf(int ruleset)
         {
-            ("Aim", "aim", new Color4(140, 215, 100, 255), 0.75f),
-            ("Speed", "speed", new Color4(240, 240, 240, 255), 0.55f),
-            ("Reading", "reading", new Color4(235, 45, 45, 255), 0.7f),
-        };
+            var green = new Color4(140, 215, 100, 255);
+            var white = new Color4(240, 240, 240, 255);
+            var red = new Color4(235, 45, 45, 255);
+
+            return ruleset switch
+            {
+                0 => new[] { ("Aim", "aim", green, 0.75f), ("Speed", "speed", white, 0.55f), ("Reading", "reading", red, 0.7f) },
+                // Its reading, which is about scroll speed, counts for next to nothing in the rating.
+                1 => new[] { ("Stamina", "stamina", green, 0.75f), ("Colour", "colour", white, 0.55f), ("Rhythm", "rhythm", red, 0.7f) },
+                2 => new[] { ("Movement", "movement", green, 0.75f) },
+                3 => new[] { ("Strain", "strain", green, 0.75f) },
+                _ => new[] { ("", "difficulty", green, 0.75f) },
+            };
+        }
+
+        /// <summary>
+        /// How much each skill counts for beside the others. osu!'s are of one measure as they
+        /// are; taiko's are each weighed by the ruleset's calculator before it puts them together.
+        /// </summary>
+        private double[] weigh(Skill[] skills, IBeatmap beatmap)
+        {
+            double[] weights = layers.Select(_ => 1.0).ToArray();
+            if (gameplayState.Ruleset.RulesetInfo.OnlineID != 1) return weights;
+
+            // As in TaikoDifficultyCalculator.
+            const double all = 0.084375;
+            const double stamina = 0.445 * all, colour = 0.375 * all, rhythm = 0.770 * all;
+
+            bool relax = gameplayState.Mods.Any(m => m is ModRelax);
+            bool convert = beatmap.BeatmapInfo.Ruleset.OnlineID == 0;
+            Skill find(string name) => skills.First(s => s.GetType().Name == name);
+            double value(string name) => find(name).DifficultyValue();
+
+            double hard = ((StrainSkill)find("Stamina")).CountTopWeightedStrains(value("Stamina"));
+
+            weights[0] = stamina * (1 + 0.15 * Math.Clamp((hard - 1000) / 555, 0, 1)) / (relax || convert ? 1.5 : 1);
+            weights[1] = relax ? 0 : colour;
+            weights[2] = rhythm * Math.Pow(value("Stamina") * stamina * value("Colour") * colour, 0.1);
+            return weights;
+        }
 
         [Resolved]
         private IGameplayClock gameplayClock { get; set; }
@@ -77,7 +115,7 @@ namespace osu_replay_renderer_netcore.HUD
         [Resolved]
         private IBindable<WorkingBeatmap> working { get; set; }
 
-        private readonly Box[][] bars = new Box[layers.Length][];
+        private Box[][] bars;
         private readonly Counter[] counters = new Counter[4];
 
         private List<TimedDifficultyAttributes> timedAttributes;
@@ -104,6 +142,9 @@ namespace osu_replay_renderer_netcore.HUD
             var hitObjects = gameplayState.Beatmap.HitObjects;
             startTime = hitObjects.Count > 0 ? hitObjects[0].StartTime : 0;
             endTime = hitObjects.Count > 0 ? Math.Max(hitObjects.Max(h => h.GetEndTime()), startTime + 1) : 1;
+
+            layers = layersOf(gameplayState.Ruleset.RulesetInfo.OnlineID);
+            bars = new Box[layers.Length][];
 
             float[][] heights = calculateStrains();
             calculateStars();
@@ -379,7 +420,11 @@ namespace osu_replay_renderer_netcore.HUD
             try
             {
                 var calculator = gameplayState.Ruleset.CreateDifficultyCalculator(working.Value);
-                timedAttributes = calculator.CalculateTimed(gameplayState.Mods, CancellationToken.None);
+
+                // Given nothing to stop it by, the calculator gives up after ten seconds, which a
+                // very long map can take. There is no hurry here: the video's clock stands still.
+                using var never = new CancellationTokenSource();
+                timedAttributes = calculator.CalculateTimed(gameplayState.Mods, never.Token);
                 finalStars = timedAttributes.Count > 0 ? timedAttributes[^1].Attributes.StarRating : 0;
             }
             catch (Exception e)
@@ -447,6 +492,7 @@ namespace osu_replay_renderer_netcore.HUD
                 double[] times = objects.Select(o => o.BaseObject.StartTime / rate).ToArray();
 
                 double highest = 0;
+                double[] weights = weigh(skills, beatmap);
                 double[][] values = new double[layers.Length][];
 
                 for (int layer = 0; layer < layers.Length; layer++)
@@ -457,7 +503,7 @@ namespace osu_replay_renderer_netcore.HUD
                     if (skill == null)
                         continue;
 
-                    values[layer] = graphOf(times, skill, rate);
+                    values[layer] = graphOf(times, skill, rate).Select(v => v * weights[layer]).ToArray();
                     highest = Math.Max(highest, values[layer].Max());
                 }
 
@@ -510,11 +556,19 @@ namespace osu_replay_renderer_netcore.HUD
                 "Aim" => 0.2,
                 "Speed" => 0.3,
                 "Reading" => 0.8,
+                "Stamina" => 0.4,
+                "Colour" => 0.8,
+                "Rhythm" => 0.4,
+                "Movement" => 0.2,
+                "Strain" => 0.3,
                 _ => 0.25,
             };
 
             double total = (endTime - startTime) / rate;
-            const int before = 0;
+            // Other modes' skills can leave out more than the first object, which can stand well ahead of the rest.
+            int before = gameplayState.Ruleset.RulesetInfo.OnlineID == 0
+                ? 0
+                : (int)Math.Max(0, (times[0] - startTime / rate) / section_length);
             int sections = (int)Math.Floor((times[count - 1] - times[0]) / section_length) + 1;
             double[] points = new double[Math.Max(before + sections, (int)Math.Ceiling(total / section_length))];
 

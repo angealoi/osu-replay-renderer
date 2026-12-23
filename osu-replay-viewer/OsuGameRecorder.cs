@@ -291,7 +291,7 @@ namespace osu_replay_renderer_netcore
             }
 
             Console.WriteLine("@stage Importing beatmap");
-            BeatmapManager.Import(new ImportTask(archive, beatmapMd5 + ".osz")).GetAwaiter().GetResult();
+            BeatmapManager.Import(new KeptImport(archive, beatmapMd5 + ".osz")).GetAwaiter().GetResult();
             refreshDatabase();
         }
 
@@ -620,9 +620,25 @@ namespace osu_replay_renderer_netcore
             if (archive.Length <= 22) return SkinManager.Query(s => s.Name == name);
 
             Console.WriteLine("@stage Importing skin");
-            var imported = SkinManager.Import(new ImportTask(archive, name + ".osk")).GetAwaiter().GetResult();
+            var imported = SkinManager.Import(new KeptImport(archive, name + ".osk")).GetAwaiter().GetResult();
             refreshDatabase();
             return imported;
+        }
+
+        /// <summary>
+        /// An import that leaves every file where it is. The game deletes what it has imported,
+        /// and even when handed a stream it looks for a file of that name in the current folder.
+        /// </summary>
+        private class KeptImport : ImportTask
+        {
+            public KeptImport(Stream stream, string filename)
+                : base(stream, filename)
+            {
+            }
+
+            public override void DeleteFile()
+            {
+            }
         }
 
         private Live<BeatmapSetInfo> importBeatmap(string path)
@@ -631,7 +647,7 @@ namespace osu_replay_renderer_netcore
             // Importing by path makes the game delete the source file afterwards;
             // handing over a stream leaves the user's file where it is.
             using var stream = File.OpenRead(path);
-            var imported = BeatmapManager.Import(new ImportTask(stream, Path.GetFileName(path))).GetAwaiter().GetResult();
+            var imported = BeatmapManager.Import(new KeptImport(stream, Path.GetFileName(path))).GetAwaiter().GetResult();
             if (imported == null) Console.Error.WriteLine("The beatmap could not be imported.");
             refreshDatabase();
             return imported;
@@ -650,7 +666,7 @@ namespace osu_replay_renderer_netcore
                 return null;
             }
             using var stream = File.OpenRead(skinPath);
-            var skin = SkinManager.Import(new ImportTask(stream, Path.GetFileName(skinPath))).GetAwaiter().GetResult();
+            var skin = SkinManager.Import(new KeptImport(stream, Path.GetFileName(skinPath))).GetAwaiter().GetResult();
             return skin;
         }
         

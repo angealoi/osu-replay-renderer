@@ -22,6 +22,9 @@ namespace osu_replay_renderer_netcore.CustomHosts
         /// <summary>The list of stretches to be joined.</summary>
         public static string List(string final) => Video(final) + ".txt";
 
+        /// <summary>The finished video while it is being put together. It takes its own name once it is whole.</summary>
+        public static string Joined(string final) => Path.ChangeExtension(final, null) + ".joining" + Path.GetExtension(final);
+
         /// <summary>The sound of a part.</summary>
         public static string PartAudio(string part) => part + ".f32";
 
@@ -50,6 +53,7 @@ namespace osu_replay_renderer_netcore.CustomHosts
         {
             yield return Video(final);
             yield return List(final);
+            yield return Joined(final);
             yield return final + ".wav";
 
             for (int i = 1; i < MOST_PARTS; i++)

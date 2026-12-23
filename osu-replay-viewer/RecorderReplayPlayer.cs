@@ -137,12 +137,16 @@ namespace osu_replay_renderer_netcore
 
             // The field the notes are on can be made smaller and moved, to stand clear of the
             // HUD. What is placed is a frame the size of the field; the field is fitted to it.
-            if (game.HudEditMode || HUD.HudLayout.Get("playfield") != null)
+            // The place was chosen over osu!'s field; those of the other modes have another shape
+            // and stand elsewhere, and are left where the game puts them.
+            bool placesField = GameplayState.Ruleset.RulesetInfo.OnlineID == 0 && HUD.HudLayout.Get("playfield") != null;
+
+            if (game.HudEditMode || placesField)
             {
                 fieldFrame = new osu.Framework.Graphics.Containers.Container();
                 fieldPiece = place(fieldFrame, "playfield", "플레이필드", 0, 1);
                 fieldPiece.Fine = true;
-                fieldPlaced = HUD.HudLayout.Get("playfield") != null;
+                fieldPlaced = placesField;
             }
 
             editorPieces = game.HudEditMode ? pieces : null;

@@ -365,6 +365,8 @@ namespace OsuReplayRendererGui
                 ? Path.GetFileNameWithoutExtension(externalReplay)
                 : $"{row!.Player} - {row.Artist} - {row.Title} [{row.Difficulty}]" + (row.Mods.Length > 0 ? " +" + string.Concat(row.Mods) : "");
             string output = uniquePath(folder, sanitise(name), ".mp4");
+            using var claim = claimed;
+            claimed = null;
 
             var resolution = ((Choice<(int width, int height)>)ResolutionBox.SelectedItem).Value;
             var encoder = ((Choice<(string name, string preset)>)EncoderBox.SelectedItem).Value;
@@ -618,11 +620,47 @@ namespace OsuReplayRendererGui
             return name.Length == 0 ? "replay" : name;
         }
 
-        private static string uniquePath(string folder, string name, string extension)
+        /// <summary>What <see cref="uniquePath"/> took for the name it gave out, held until the render is over.</summary>
+        private IDisposable? claimed;
+
+        /// <summary>
+        /// A name no video has, nor any being made: another window may be at work on the same
+        /// replay, and its video does not have its name until it is finished.
+        /// </summary>
+        private string uniquePath(string folder, string name, string extension)
         {
             string path = Path.Combine(folder, name + extension);
-            for (int i = 2; File.Exists(path); i++) path = Path.Combine(folder, $"{name} ({i}){extension}");
-            return path;
+
+            for (int i = 2; ; i++)
+            {
+                claimed = claim(path);
+
+                // Looked for only once the name is held: until then another window may be finishing it.
+                if (claimed != null && !File.Exists(path)) return path;
+
+                claimed?.Dispose();
+                path = Path.Combine(folder, $"{name} ({i}){extension}");
+            }
+        }
+
+        /// <summary>Take a name for this window, or null when another has it. Windows gives it back should this program end.</summary>
+        private static IDisposable? claim(string path)
+        {
+            byte[] id = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(path).ToUpperInvariant()));
+
+            try
+            {
+                var name = new System.Threading.Semaphore(1, 1, "osu-replay-renderer-" + Convert.ToHexString(id), out bool isNew);
+                if (isNew) return name;
+
+                name.Dispose();
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Held by a window that runs as administrator.
+            }
+
+            return null;
         }
 
         #endregion
@@ -1114,7 +1152,7 @@ namespace OsuReplayRendererGui
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 File.WriteAllText(path, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
             }
-            catch (IOException)
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
             }
         }

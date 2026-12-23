@@ -282,8 +282,20 @@ namespace osu_replay_renderer_netcore.HUD
 
             // This play itself when the website has it, otherwise where its score would stand.
             int own = scores.FindIndex(s => score.OnlineID > 0 && s.ID == (ulong)score.OnlineID);
+
+            // One made in osu!stable goes by the number it was given there.
+            if (own < 0 && score.LegacyOnlineID > 0)
+                own = scores.FindIndex(s => s.LegacyScoreId == (ulong)score.LegacyOnlineID);
             if (own < 0 && player != null)
                 own = scores.FindIndex(s => s.UserID == player.OnlineID && s.TotalScore == score.TotalScore);
+
+            // Its replay has no number when it was saved before the score was sent, and its score
+            // is worked out differently there and here. When it was made and its combo tell it.
+            if (own < 0 && player != null && score.OnlineID <= 0 && score.LegacyOnlineID <= 0)
+            {
+                own = scores.FindIndex(s => s.LegacyScoreId != null && s.UserID == player.OnlineID && s.MaxCombo == score.MaxCombo
+                                            && Math.Abs((s.EndedAt - score.Date).TotalSeconds) < 60);
+            }
 
             bool onBoard = own >= 0;
             int standing = onBoard ? own

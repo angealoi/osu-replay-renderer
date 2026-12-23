@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Windows;
 
 namespace OsuReplayRendererGui
 {
@@ -16,6 +17,16 @@ namespace OsuReplayRendererGui
             {
                 useCallersConsole();
                 return osu_replay_renderer_netcore.Program.Main(args);
+            }
+
+            if (!osu_replay_renderer_netcore.DataFolder.CanWrite())
+            {
+                MessageBox.Show(
+                    "프로그램이 있는 폴더에 파일을 쓸 수 없어서 실행할 수 없습니다.\n\n"
+                    + osu_replay_renderer_netcore.DataFolder.Parent
+                    + "\n\n설정과 영상은 프로그램 옆에 저장됩니다. 문서나 바탕 화면처럼 파일을 쓸 수 있는 폴더로 옮긴 뒤 다시 실행해 주세요.",
+                    "osu! 리플레이 렌더러", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return 1;
             }
 
             var app = new App();

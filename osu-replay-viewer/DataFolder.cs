@@ -33,6 +33,20 @@ namespace osu_replay_renderer_netcore
             }
         }
 
+        /// <summary>Whether anything can be kept there: not when the program is in a folder like "Program Files".</summary>
+        public static bool CanWrite()
+        {
+            try
+            {
+                string file = System.IO.Path.Combine(Path, $"_{Guid.NewGuid():N}.try");
+                using (new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose)) return true;
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+
         /// <summary>How many runs' worth of the game's logs are kept.</summary>
         private const int runs_of_logs_kept = 3;
 

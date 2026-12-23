@@ -549,6 +549,7 @@ namespace osu_replay_renderer_netcore.CustomHosts
 
             string video = Encoder.OutputPath;
             string list = RenderFiles.List(Encoder.FinalOutputPath);
+            string joined = RenderFiles.Joined(Encoder.FinalOutputPath);
 
             try
             {
@@ -564,6 +565,7 @@ namespace osu_replay_renderer_netcore.CustomHosts
             remove(video);
             remove(list);
             remove(AudioOutput);
+            remove(joined);
         }
 
         private int failed;
@@ -616,6 +618,26 @@ namespace osu_replay_renderer_netcore.CustomHosts
                 // Whatever went wrong, nothing more is to be drawn into a video that is closed.
                 UsingEncoder = false;
                 Fail("The video could not be finished: " + e.Message, e);
+            }
+        }
+
+        /// <summary>
+        /// Give the finished video its name. A program that looks through new files can be
+        /// holding it for a moment, which is no reason to lose a whole render.
+        /// </summary>
+        private static void giveName(string joined, string final)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    File.Move(joined, final, true);
+                    return;
+                }
+                catch (Exception e) when (attempt < 100 && (e is IOException || e is UnauthorizedAccessException))
+                {
+                    Thread.Sleep(100);
+                }
             }
         }
 
@@ -704,7 +726,10 @@ namespace osu_replay_renderer_netcore.CustomHosts
                              : new[] { "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", list })
                     ffmpeg.StartInfo.ArgumentList.Add(a);
 
-                foreach (string a in new[] { "-i", AudioOutput, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", final })
+                // One cut short is not to be taken for a finished video.
+                string joined = RenderFiles.Joined(final);
+
+                foreach (string a in new[] { "-i", AudioOutput, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", joined })
                     ffmpeg.StartInfo.ArgumentList.Add(a);
 
                 ffmpeg.Start();
@@ -712,6 +737,7 @@ namespace osu_replay_renderer_netcore.CustomHosts
 
                 if (ffmpeg.ExitCode == 0)
                 {
+                    giveName(joined, final);
                     File.Delete(video);
                     File.Delete(AudioOutput);
                     remove(list);
@@ -720,7 +746,10 @@ namespace osu_replay_renderer_netcore.CustomHosts
                     Console.WriteLine($"@done {Path.GetFullPath(final)}");
                 }
                 else
+                {
+                    remove(joined);
                     Console.Error.WriteLine($"FFmpeg failed to combine the files (exit code {ffmpeg.ExitCode}). Kept: {video}, {AudioOutput}");
+                }
             }
 
             Encoder = null;
