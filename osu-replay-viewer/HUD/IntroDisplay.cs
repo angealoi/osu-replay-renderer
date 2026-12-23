@@ -10,6 +10,7 @@ using osu.Framework.Graphics.Primitives;
 using osu.Framework.Graphics.Sprites;
 using osu.Framework.Graphics.Textures;
 using osu.Framework.Localisation;
+using osu.Framework.Platform;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.Drawables;
 using osu.Game.Graphics;
@@ -56,8 +57,10 @@ namespace osu_replay_renderer_netcore.HUD
         private StarRatingDisplay starRating;
 
         [BackgroundDependencyLoader]
-        private void load(BeatmapDifficultyCache difficultyCache)
+        private void load(BeatmapDifficultyCache difficultyCache, GameHost host)
         {
+            reveal = new CardReveal(host);
+
             // The game itself decides what each ruleset shows here and how mods change it.
             List<RulesetBeatmapAttribute> attributes = ruleset.GetBeatmapAttributesForDisplay(beatmap.BeatmapInfo, mods.ToList())
                                                               .OrderBy(a => displayOrder(a.Acronym))
@@ -71,7 +74,7 @@ namespace osu_replay_renderer_netcore.HUD
             RelativeSizeAxes = Axes.Both;
 
             InternalChild = card = new InfoCard(
-                InfoCard.CreateHeader(beatmap, mods),
+                InfoCard.CreateHeader(beatmap, mods, reveal),
                 new FillFlowContainer
                 {
                     RelativeSizeAxes = Axes.X,
@@ -88,15 +91,39 @@ namespace osu_replay_renderer_netcore.HUD
 
         private InfoCard card;
 
-        /// <summary>Bring the card in.</summary>
-        public void Appear() => card.Appear();
+        private CardReveal reveal;
+
+        private const double attributes_at = 340;
+        private const double footer_at = 640;
+
+        /// <summary>The star rating is counted up, by the display itself, from the moment it is told.</summary>
+        private bool starsShown;
+
+        /// <summary>Bring the card in, and then what is on it.</summary>
+        /// <param name="seconds">How long the card is up. In a short time everything comes faster.</param>
+        public void Appear(double seconds)
+        {
+            double speed = Math.Min(1, seconds / 2);
+
+            card.Appear();
+            reveal.Play(speed);
+
+            Scheduler.AddDelayed(() =>
+            {
+                starsShown = true;
+                starRating.Current.Value = starDifficulty.Value;
+            }, footer_at * speed);
+        }
 
         protected override void LoadComplete()
         {
             base.LoadComplete();
 
             // Star rating depends on the mods and is worked out in the background.
-            starDifficulty.BindValueChanged(d => starRating.Current.Value = d.NewValue, true);
+            starDifficulty.BindValueChanged(d =>
+            {
+                if (starsShown) starRating.Current.Value = d.NewValue;
+            });
         }
 
         /// <summary>Star rating, tempo and length on the left, the mapper on the right.</summary>
@@ -107,7 +134,7 @@ namespace osu_replay_renderer_netcore.HUD
             Padding = new MarginPadding { Horizontal = card_padding },
             Children = new Drawable[]
             {
-                new FillFlowContainer
+                reveal.Slide(new FillFlowContainer
                 {
                     Anchor = Anchor.CentreLeft,
                     Origin = Anchor.CentreLeft,
@@ -116,7 +143,7 @@ namespace osu_replay_renderer_netcore.HUD
                     Spacing = new Vector2(10, 0),
                     Children = new Drawable[]
                     {
-                        starRating = new StarRatingDisplay(default)
+                        starRating = new StarRatingDisplay(default, animated: true)
                         {
                             Anchor = Anchor.CentreLeft,
                             Origin = Anchor.CentreLeft
@@ -139,8 +166,8 @@ namespace osu_replay_renderer_netcore.HUD
                             Text = $"•  {bpm:0.#} bpm  •  {(int)length.TotalMinutes}:{length.Seconds:00}"
                         }
                     }
-                },
-                new FillFlowContainer
+                }, footer_at),
+                reveal.Slide(new FillFlowContainer
                 {
                     Anchor = Anchor.CentreRight,
                     Origin = Anchor.CentreRight,
@@ -164,7 +191,7 @@ namespace osu_replay_renderer_netcore.HUD
                             Text = "mapper"
                         }
                     }
-                }
+                }, footer_at + 100, true)
             }
         };
 
@@ -172,15 +199,18 @@ namespace osu_replay_renderer_netcore.HUD
         /// One bar: its fill is the value, with the time it stands for (where there is one)
         /// written at the start of the bar and the number at the end.
         /// </summary>
-        private Drawable createAttribute(RulesetBeatmapAttribute attribute)
+        private Drawable createAttribute(RulesetBeatmapAttribute attribute, int index)
         {
+            const double fill_duration = 900;
+            double at = attributes_at + index * 70;
+
             const float label_width = 32;
             const float value_width = 44;
 
             float filled = attribute.MaxValue > 0 ? Math.Clamp(attribute.AdjustedValue / attribute.MaxValue, 0, 1) : 0;
             Color4 colour = colourFor(attribute.Acronym);
 
-            return new Container
+            return reveal.Fade(new Container
             {
                 Size = new Vector2(item_width, 22),
                 Children = new Drawable[]
@@ -210,7 +240,7 @@ namespace osu_replay_renderer_netcore.HUD
                                     Colour = colour.Darken(1.6f)
                                 },
                                 // The filled part ends in the same rounding instead of a straight cut.
-                                new Container
+                                reveal.Fill(new Container
                                 {
                                     RelativeSizeAxes = Axes.Both,
                                     Width = filled,
@@ -221,20 +251,19 @@ namespace osu_replay_renderer_netcore.HUD
                                         RelativeSizeAxes = Axes.Both,
                                         Colour = colour
                                     }
-                                }
+                                }, 22 / (item_width - label_width - value_width), at, fill_duration)
                             }
                         }
                     },
                     // The number stands beside the bar, which is then one plain pill.
-                    new OsuSpriteText
+                    reveal.Count(new OsuSpriteText
                     {
                         Anchor = Anchor.CentreRight,
                         Origin = Anchor.CentreRight,
-                        Font = OsuFont.GetFont(size: 15, weight: FontWeight.Bold),
-                        Text = attribute.AdjustedValue.ToString("0.00")
-                    }
+                        Font = OsuFont.GetFont(size: 15, weight: FontWeight.Bold)
+                    }, attribute.AdjustedValue, v => ((float)v).ToString("0.00"), at, fill_duration)
                 }
-            };
+            }, at);
         }
 
         /// <summary>Approach rate and accuracy on the left, circle size and drain on the right.</summary>

@@ -92,7 +92,7 @@ namespace osu_replay_renderer_netcore
                 ((ReplayRecordGameHost)gameHost).StartCapture();
 
                 // The video opens on the bare background for a moment, then the card comes in.
-                Scheduler.AddDelayed(() => intro.Appear(), appear_delay);
+                Scheduler.AddDelayed(() => intro.Appear(IntroSeconds), appear_delay);
             }
             else if (Time.Current - introStartedAt >= appear_delay + InfoCard.APPEAR_DURATION + IntroSeconds * 1000)
                 introFinished = true;

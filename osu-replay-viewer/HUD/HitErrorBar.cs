@@ -4,6 +4,7 @@ using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.Sprites;
+using osu.Framework.Platform;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Sprites;
 using osu.Game.Rulesets.Difficulty;
@@ -54,6 +55,17 @@ namespace osu_replay_renderer_netcore.HUD
         private const double line_appear = 250;
         private const double line_fade = 3000;
 
+        /// <summary>How much larger the combo and the pp get with a hit, and how long they take to go back.</summary>
+        private const float pop_scale = 1.08f;
+        private const double pop_duration = 150;
+
+        /// <summary>How long they take back to white after the combo was lost.</summary>
+        private const double combo_lost_duration = 600;
+        private static readonly Color4 combo_lost_colour = new Color4(0xff, 0x45, 0x45, 255);
+
+        /// <summary>How long the pp take to their new value. Short, as they change with every hit.</summary>
+        private const double performance_roll = 350;
+
         // The counter's colours for 320, 300, 200, 100 and 50.
         private static readonly Color4 perfect_colour = new Color4(0x99, 0xdd, 0xff, 255);
         private static readonly Color4 great_colour = new Color4(0x47, 0xb6, 0xeb, 255);
@@ -70,6 +82,9 @@ namespace osu_replay_renderer_netcore.HUD
         [Resolved]
         private GameplayState gameplayState { get; set; }
 
+        [Resolved]
+        private GameHost host { get; set; }
+
         private Container lines;
         private Drawable arrow;
         private OsuSpriteText comboText;
@@ -79,6 +94,7 @@ namespace osu_replay_renderer_netcore.HUD
         private double shownRate;
         private double targetRate;
         private OsuSpriteText performanceText;
+        private RollingNumber performanceNumber;
 
         private readonly List<(double length, Color4 colour)> windows = new List<(double, Color4)>();
         private readonly double widestWindow;
@@ -199,9 +215,10 @@ namespace osu_replay_renderer_netcore.HUD
                     Position = new Vector2(barWidth / 2 + side_gap, -row_height / 2),
                     Font = OsuFont.Default.With(size: number_size, weight: FontWeight.Bold),
                     Shadow = true,
-                    Text = "0pp",
                 },
             };
+
+            performanceNumber = new RollingNumber(performanceText, host, v => $"{Math.Round(v):0}pp");
 
             if (windows.Count == 0)
                 bands.Add(new Box { RelativeSizeAxes = Axes.Both, Colour = great_colour });
@@ -258,8 +275,25 @@ namespace osu_replay_renderer_netcore.HUD
         {
             base.LoadComplete();
 
-            scoreProcessor.Combo.BindValueChanged(combo => comboText.Text = $"{combo.NewValue}x", true);
+            comboText.Text = $"{scoreProcessor.Combo.Value}x";
+            scoreProcessor.Combo.BindValueChanged(combo => showCombo(combo.OldValue, combo.NewValue));
             scoreProcessor.NewJudgement += onJudgement;
+        }
+
+        private void showCombo(int before, int combo)
+        {
+            // It goes up by one at a time, so there is nothing to roll through.
+            comboText.Text = $"{combo}x";
+
+            // The numbers on both sides of the bar beat with the hits, away from it, and light
+            // up red where the combo is lost.
+            foreach (var number in new[] { comboText, performanceText })
+            {
+                if (combo > before)
+                    number.ScaleTo(pop_scale).ScaleTo(1, pop_duration, Easing.OutQuad);
+                else
+                    number.FlashColour(combo_lost_colour, combo_lost_duration, Easing.InQuad);
+            }
         }
 
         private void onJudgement(JudgementResult result)
@@ -351,7 +385,7 @@ namespace osu_replay_renderer_netcore.HUD
                 int performance = (int)Math.Round(performanceCalculator.Calculate(liveScore, attributes[Math.Clamp(index, 0, attributes.Count - 1)].Attributes).Total);
 
                 if (performance != shownPerformance)
-                    performanceText.Text = $"{shownPerformance = performance}pp";
+                    performanceNumber.RollTo(shownPerformance = performance, performance_roll);
             }
             catch
             {

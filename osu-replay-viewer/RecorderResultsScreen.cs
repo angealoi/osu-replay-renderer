@@ -18,6 +18,15 @@ namespace osu_replay_renderer_netcore
         /// <summary>The rank the play ended with.</summary>
         public ScoreRank Rank => Score.Rank;
 
+        /// <summary>How long the screen is up, from <see cref="StartedAt"/> on.</summary>
+        public double Seconds { get; set; }
+
+        /// <summary>When the screen's time, and with it its sound, began.</summary>
+        public double StartedAt { get; set; }
+
+        /// <summary>Whether the sound that goes with the card is played.</summary>
+        public bool HasSound { get; set; }
+
         public RecorderResultsScreen(ScoreInfo score) : base(score)
         {
             AllowRetry = false;
@@ -34,7 +43,7 @@ namespace osu_replay_renderer_netcore
             ResultsDisplay results;
             AddInternal(results = new ResultsDisplay(Score, Beatmap.Value));
 
-            Scheduler.AddDelayed(results.Appear, appear_delay);
+            Scheduler.AddDelayed(() => results.Appear(Seconds * 1000, Time.Current - StartedAt, HasSound), appear_delay);
         }
     }
 }

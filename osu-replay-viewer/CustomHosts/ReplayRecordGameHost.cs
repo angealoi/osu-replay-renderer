@@ -81,6 +81,9 @@ namespace osu_replay_renderer_netcore.CustomHosts
         /// <summary>Position in the output video, in seconds.</summary>
         public double OutputTimeSeconds => (recordClock.CurrentTime - captureStartTime) / 1000.0;
 
+        /// <summary>Which frame of the output video is being drawn. With motion blur several drawn ones in a row go into it.</summary>
+        public long OutputFrame => (recordClock.CurrentFrame - captureStartFrame) / step;
+
         /// <summary>
         /// Begin sending frames to the encoder. Everything drawn before this call
         /// (loading screens) is left out, and output time starts counting from here.

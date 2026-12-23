@@ -1058,12 +1058,21 @@ namespace osu_replay_renderer_netcore
 
             if (newScreen is ResultsScreen)
             {
+                if (newScreen is RecorderResultsScreen shown)
+                {
+                    shown.Seconds = ResultsScreenSeconds;
+                    shown.StartedAt = Time.Current;
+                }
+
                 if (ResultsSound && ResultsScreenSeconds > 0 && newScreen is RecorderResultsScreen results)
                 {
                     var sound = osu_replay_renderer_netcore.Audio.ResultsSound.Create(Resources, results.Rank, recordHost.EffectVolume, ResultsScreenSeconds);
 
                     if (sound != null)
+                    {
                         recordHost.PlaceSound(sound);
+                        results.HasSound = true;
+                    }
                     else
                         Console.WriteLine("The sound of the results card could not be made: the game's results sounds are not as expected.");
                 }

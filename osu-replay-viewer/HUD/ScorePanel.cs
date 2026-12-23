@@ -3,6 +3,7 @@ using osu.Framework.Bindables;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
+using osu.Framework.Platform;
 using osu.Game.Beatmaps;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Sprites;
@@ -54,6 +55,9 @@ namespace osu_replay_renderer_netcore.HUD
 
         [Resolved]
         private IBindable<WorkingBeatmap> working { get; set; }
+
+        [Resolved]
+        private GameHost host { get; set; }
 
         private Box progressFill;
         private OsuSpriteText scoreText;
@@ -161,7 +165,10 @@ namespace osu_replay_renderer_netcore.HUD
 
             modDisplay.Current.Value = mods.Value;
 
-            scoreProcessor.TotalScore.BindValueChanged(score => scoreText.Text = score.NewValue.ToString("000,000"), true);
+            // The score rolls to its new value, as the game's own does. Another hit on the way
+            // there sends it on from where it is.
+            var shownScore = new RollingNumber(scoreText, host, v => Math.Floor(v).ToString("000,000"));
+            scoreProcessor.TotalScore.BindValueChanged(score => shownScore.RollTo(score.NewValue, score_roll), true);
             scoreProcessor.Accuracy.BindValueChanged(accuracy => accuracyText.Text = Percent(accuracy.NewValue), true);
             scoreProcessor.Rank.BindValueChanged(rank =>
             {
@@ -169,6 +176,9 @@ namespace osu_replay_renderer_netcore.HUD
                 rankText.Colour = OsuColour.ForRank(rank.NewValue);
             }, true);
         }
+
+        /// <summary>How long the score takes to its new value after a hit, in milliseconds.</summary>
+        private const double score_roll = 700;
 
         /// <summary>
         /// An accuracy as it is shown everywhere in the video. Rounded down, as in the game, so

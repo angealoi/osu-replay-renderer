@@ -118,7 +118,8 @@ namespace osu_replay_renderer_netcore.HUD
         }
 
         /// <summary>Song, difficulty and mods over a strip of the beatmap's own background.</summary>
-        public static Drawable CreateHeader(IWorkingBeatmap beatmap, IReadOnlyList<Mod> mods)
+        /// <param name="reveal">Brings in the text and the mods. The strip itself comes with the card.</param>
+        public static Drawable CreateHeader(IWorkingBeatmap beatmap, IReadOnlyList<Mod> mods, CardReveal reveal)
         {
             var metadata = beatmap.BeatmapInfo.Metadata;
             Texture background = headerStrip(beatmap.GetBackground());
@@ -149,7 +150,7 @@ namespace osu_replay_renderer_netcore.HUD
                     Alpha = background != null ? 1 : 0,
                     Colour = ColourInfo.GradientHorizontal(Color4.Black.Opacity(0.5f), Color4.Black.Opacity(0.1f))
                 },
-                new FillFlowContainer
+                reveal.Slide(new FillFlowContainer
                 {
                     Anchor = Anchor.CentreLeft,
                     Origin = Anchor.CentreLeft,
@@ -167,21 +168,21 @@ namespace osu_replay_renderer_netcore.HUD
                             Font = OsuFont.GetFont(size: 26, weight: FontWeight.Bold),
                             Text = new RomanisableString(metadata.TitleUnicode, metadata.Title)
                         },
-                        new TruncatingSpriteText
+                        reveal.Fade(new TruncatingSpriteText
                         {
                             RelativeSizeAxes = Axes.X,
                             Font = OsuFont.GetFont(size: 18, weight: FontWeight.SemiBold),
                             Text = beatmap.BeatmapInfo.DifficultyName
-                        },
-                        new TruncatingSpriteText
+                        }, 200),
+                        reveal.Fade(new TruncatingSpriteText
                         {
                             RelativeSizeAxes = Axes.X,
                             Font = OsuFont.GetFont(size: 15, weight: FontWeight.SemiBold),
                             Text = LocalisableString.Interpolate($"by {new RomanisableString(metadata.ArtistUnicode, metadata.Artist)}")
-                        }
+                        }, 280)
                     }
-                },
-                new ModDisplay
+                }, 120),
+                reveal.Slide(new ModDisplay
                 {
                     Anchor = Anchor.CentreRight,
                     Origin = Anchor.CentreRight,
@@ -189,7 +190,7 @@ namespace osu_replay_renderer_netcore.HUD
                     Scale = new Vector2(0.55f),
                     ExpansionMode = ExpansionMode.AlwaysExpanded,
                     Current = new Bindable<IReadOnlyList<Mod>>(mods)
-                }
+                }, 280, true)
             }
             };
         }

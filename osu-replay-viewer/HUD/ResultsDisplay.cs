@@ -5,6 +5,7 @@ using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
 using osu.Framework.Extensions.LocalisationExtensions;
 using osu.Framework.Localisation;
+using osu.Framework.Platform;
 using osu.Game.Beatmaps;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Sprites;
@@ -51,8 +52,9 @@ namespace osu_replay_renderer_netcore.HUD
         }
 
         [BackgroundDependencyLoader]
-        private void load(BeatmapDifficultyCache difficultyCache, OsuColour colours)
+        private void load(BeatmapDifficultyCache difficultyCache, OsuColour colours, GameHost host)
         {
+            reveal = new CardReveal(host);
             RelativeSizeAxes = Axes.Both;
 
             this.difficultyCache = difficultyCache;
@@ -69,7 +71,7 @@ namespace osu_replay_renderer_netcore.HUD
                                                               .ToList();
 
             InternalChild = card = new InfoCard(
-                InfoCard.CreateHeader(beatmap, score.Mods),
+                InfoCard.CreateHeader(beatmap, score.Mods, reveal),
                 createSummary(),
                 new FillFlowContainer
                 {
@@ -79,10 +81,10 @@ namespace osu_replay_renderer_netcore.HUD
                     Direction = FillDirection.Horizontal,
                     Children = new[]
                     {
-                        createFigure("ACCURACY", ScorePanel.Percent(score.Accuracy)),
-                        createFigure("MAX COMBO", maxCombo > 0 ? $"{score.MaxCombo:N0}x / {maxCombo:N0}x" : $"{score.MaxCombo:N0}x"),
-                        createFigure("PP", pp.HasValue ? $"{Math.Round(pp.Value, MidpointRounding.AwayFromZero):N0}" : "-"),
-                        createFigure("UR", unstableRate.HasValue ? $"{unstableRate.Value:0.0}" : "-")
+                        createFigure(0, "ACCURACY", score.Accuracy, ScorePanel.Percent),
+                        createFigure(1, "MAX COMBO", score.MaxCombo, v => maxCombo > 0 ? $"{Math.Floor(v):N0}x / {maxCombo:N0}x" : $"{Math.Floor(v):N0}x"),
+                        createFigure(2, "PP", pp, v => $"{Math.Round(v, MidpointRounding.AwayFromZero):N0}"),
+                        createFigure(3, "UR", unstableRate, v => $"{v:0.0}")
                     }
                 },
                 new GridContainer
@@ -91,13 +93,71 @@ namespace osu_replay_renderer_netcore.HUD
                     Height = 44,
                     Margin = new MarginPadding { Top = 14, Bottom = 18 },
                     Padding = new MarginPadding { Horizontal = padding - 4 },
-                    Content = new[] { judgements.Select(j => createJudgement(j, colours)).ToArray() }
+                    Content = new[] { judgements.Select((j, i) => createJudgement(j, i, colours)).ToArray() }
                 },
                 createLeaderboard(colours));
         }
 
-        /// <summary>Bring the card in.</summary>
-        public void Appear() => card.Appear();
+        private CardReveal reveal;
+
+        private const double summary_at = 200;
+        private const double figures_at = 420;
+        private const double judgements_at = 620;
+        private const double leaderboard_at = 850;
+        private const double count_duration = 1000;
+
+        /// <summary>
+        /// Bring the card in, and then what is on it. The score is counted up along with the
+        /// ticks of the results sound, and the rank lands when it does in there. Without the
+        /// sound, or where the card is gone too soon after it, there is no waiting for that.
+        /// </summary>
+        /// <param name="shown">How long the results are shown, in milliseconds.</param>
+        /// <param name="elapsed">How much of that is over by now.</param>
+        /// <param name="hasSound">Whether the results sound is played, from the start of that time.</param>
+        public void Appear(double shown, double elapsed, bool hasSound)
+        {
+            // Everything is to be read, too, once it is there.
+            const double left_after_landing = 1000;
+
+            bool withSound = hasSound && shown >= Audio.ResultsSound.LANDING + left_after_landing;
+            double speed = withSound ? 1 : Math.Clamp((shown - elapsed) / 2500, 0, 1);
+
+            card.Appear();
+            reveal.Play(speed);
+
+            if (withSound)
+            {
+                countScore(Audio.ResultsSound.TICKS_START - elapsed, Audio.ResultsSound.TICKS_LENGTH, Easing.OutSine);
+                landRank(Audio.ResultsSound.LANDING - elapsed);
+            }
+            else
+            {
+                countScore(summary_at * speed, count_duration * speed, Easing.OutQuint);
+                landRank(1500 * speed);
+            }
+        }
+
+        private OsuSpriteText scoreText;
+        private Container rankBadge;
+        private Drawable rankFlash;
+
+        private void countScore(double at, double duration, Easing easing) =>
+            reveal.StartCount(scoreText, score.TotalScore, v => Math.Floor(v).ToString("N0"), Math.Max(0, at), duration, easing);
+
+        /// <summary>The rank comes down onto its place, to be there at the given time, and lights up as it hits.</summary>
+        private void landRank(double at)
+        {
+            double fall = Math.Min(160, Math.Max(0, at));
+
+            using (rankBadge.BeginDelayedSequence(Math.Max(0, at) - fall))
+            {
+                rankBadge.FadeIn(fall * 0.6);
+                rankBadge.ScaleTo(1.7f).ScaleTo(1, fall, Easing.InQuad);
+            }
+
+            using (rankFlash.BeginDelayedSequence(Math.Max(0, at)))
+                rankFlash.FadeTo(0.75f).FadeOut(550, Easing.OutQuad);
+        }
 
         /// <summary>
         /// A score that was never submitted carries no performance points, so they are worked
@@ -137,21 +197,47 @@ namespace osu_replay_renderer_netcore.HUD
             Padding = new MarginPadding { Horizontal = padding },
             Children = new Drawable[]
             {
-                new Container
+                // Where the rank is going to land.
+                reveal.Fade(new CircularContainer
                 {
                     Anchor = Anchor.CentreLeft,
                     Origin = Anchor.CentreLeft,
-                    Size = new Vector2(132, 66),
-                    Child = new DrawableRank(score.Rank)
+                    Size = rank_size,
+                    Masking = true,
+                    Child = new Box
+                    {
+                        RelativeSizeAxes = Axes.Both,
+                        Colour = Color4.Black.Opacity(0.2f)
+                    }
+                }, summary_at),
+                rankBadge = new Container
+                {
+                    Anchor = Anchor.CentreLeft,
+                    // Comes down onto its middle.
+                    Origin = Anchor.Centre,
+                    X = rank_size.X / 2,
+                    Size = rank_size,
+                    Alpha = 0,
+                    Children = new Drawable[]
+                    {
+                        new DrawableRank(score.Rank),
+                        rankFlash = new CircularContainer
+                        {
+                            RelativeSizeAxes = Axes.Both,
+                            Masking = true,
+                            Alpha = 0,
+                            Child = new Box { RelativeSizeAxes = Axes.Both }
+                        }
+                    }
                 },
-                createAvatar(player, 50).With(a =>
+                reveal.Slide(createAvatar(player, 50).With(a =>
                 {
                     a.Anchor = Anchor.CentreLeft;
                     a.Origin = Anchor.CentreLeft;
                     a.X = 150;
                     a.Alpha = player == null ? 0 : 1;
-                }),
-                new FillFlowContainer
+                }), summary_at),
+                reveal.Slide(new FillFlowContainer
                 {
                     Anchor = Anchor.CentreLeft,
                     Origin = Anchor.CentreLeft,
@@ -172,8 +258,8 @@ namespace osu_replay_renderer_netcore.HUD
                             Text = $"played on {score.Date.ToLocalTime():yyyy-MM-dd}"
                         }
                     }
-                },
-                new FillFlowContainer
+                }, summary_at + 60),
+                reveal.Slide(new FillFlowContainer
                 {
                     Anchor = Anchor.CentreRight,
                     Origin = Anchor.CentreRight,
@@ -189,18 +275,20 @@ namespace osu_replay_renderer_netcore.HUD
                             Colour = OsuColour.Gray(0.75f),
                             Text = "SCORE"
                         },
-                        new OsuSpriteText
+                        scoreText = new OsuSpriteText
                         {
                             Anchor = Anchor.TopRight,
                             Origin = Anchor.TopRight,
                             Font = OsuFont.GetFont(size: 38, weight: FontWeight.Light, fixedWidth: true),
                             Spacing = new Vector2(-2, 0),
-                            Text = score.TotalScore.ToString("N0")
+                            Text = "0"
                         }
                     }
-                }
+                }, summary_at, true)
             }
         };
+
+        private static readonly Vector2 rank_size = new Vector2(132, 66);
 
         /// <summary>The player as the website knows them, or null when that could not be found out.</summary>
         private static APIUser player => OnlineContext.Player;
@@ -326,7 +414,7 @@ namespace osu_replay_renderer_netcore.HUD
                         Height = 1,
                         Colour = Color4.White.Opacity(0.08f)
                     },
-                    new Container
+                    reveal.Fade(new Container
                     {
                         RelativeSizeAxes = Axes.X,
                         Height = 36,
@@ -352,7 +440,7 @@ namespace osu_replay_renderer_netcore.HUD
                                 Text = placement
                             }
                         }
-                    },
+                    }, leaderboard_at),
                     new Container
                     {
                         RelativeSizeAxes = Axes.X,
@@ -360,7 +448,7 @@ namespace osu_replay_renderer_netcore.HUD
                         Margin = new MarginPadding { Bottom = 16 },
                         Padding = new MarginPadding { Horizontal = padding - 6 },
                         // Down the left column first, then down the right.
-                        ChildrenEnumerable = indices.Select((index, i) => createLeaderboardRow(scores[index], index + 1, index == own && onBoard, colours).With(r =>
+                        ChildrenEnumerable = indices.Select((index, i) => createLeaderboardRow(scores[index], index + 1, index == own && onBoard, i, colours).With(r =>
                         {
                             r.RelativePositionAxes = Axes.X;
                             r.X = i < rows ? 0 : 0.5f;
@@ -372,13 +460,13 @@ namespace osu_replay_renderer_netcore.HUD
         }
 
         /// <summary>One line of the leaderboard: place, picture, name, then score, performance points and accuracy.</summary>
-        private Drawable createLeaderboardRow(SoloScoreInfo entry, int place, bool own, OsuColour colours) => new Container
+        private Drawable createLeaderboardRow(SoloScoreInfo entry, int place, bool own, int index, OsuColour colours) => new Container
         {
             RelativeSizeAxes = Axes.X,
             Width = 0.5f,
             Height = leaderboard_row_height,
             Padding = new MarginPadding { Horizontal = 6, Vertical = 2 },
-            Child = new Container
+            Child = reveal.Slide(new Container
             {
                 RelativeSizeAxes = Axes.Both,
                 Masking = true,
@@ -442,11 +530,11 @@ namespace osu_replay_renderer_netcore.HUD
                         Text = ScorePanel.Percent(entry.Accuracy)
                     }
                 }
-            }
+            }, leaderboard_at + 80 + index * 45)
         };
 
-        /// <summary>A number with a small label over it. Four sit side by side.</summary>
-        private static Drawable createFigure(string label, string value) => new FillFlowContainer
+        /// <summary>A number with a small label over it, or a dash where there is none. Four sit side by side.</summary>
+        private Drawable createFigure(int index, string label, double? value, Func<double, string> format) => reveal.Fade(new FillFlowContainer
         {
             Width = (InfoCard.WIDTH - padding * 2) / 4,
             AutoSizeAxes = Axes.Y,
@@ -459,24 +547,25 @@ namespace osu_replay_renderer_netcore.HUD
                     Colour = OsuColour.Gray(0.75f),
                     Text = label
                 },
-                new OsuSpriteText
-                {
-                    Font = OsuFont.GetFont(size: 21, weight: FontWeight.SemiBold),
-                    Text = value
-                }
+                value is double number
+                    ? reveal.Count(createValue(), number, format, figures_at + index * 80, count_duration)
+                    : createValue().With(t => t.Text = "-")
             }
-        };
+        }, figures_at + index * 80);
+
+        private static OsuSpriteText createValue() => new OsuSpriteText { Font = OsuFont.GetFont(size: 21, weight: FontWeight.SemiBold) };
 
         /// <summary>One judgement: its count large, its name small, in the colour the game gives it.</summary>
-        private static Drawable createJudgement(HitResultDisplayStatistic judgement, OsuColour colours)
+        private Drawable createJudgement(HitResultDisplayStatistic judgement, int index, OsuColour colours)
         {
+            double at = judgements_at + index * 80;
             Color4 colour = colours.ForHitResult(judgement.Result);
 
             return new Container
             {
                 RelativeSizeAxes = Axes.Both,
                 Padding = new MarginPadding { Horizontal = 4 },
-                Child = new Container
+                Child = reveal.Slide(new Container
                 {
                     RelativeSizeAxes = Axes.Both,
                     Masking = true,
@@ -504,16 +593,15 @@ namespace osu_replay_renderer_netcore.HUD
                             Colour = colour.Lighten(0.6f),
                             Text = judgement.DisplayName.ToUpper()
                         },
-                        new OsuSpriteText
+                        reveal.Count(new OsuSpriteText
                         {
                             Anchor = Anchor.CentreRight,
                             Origin = Anchor.CentreRight,
                             X = -12,
-                            Font = OsuFont.GetFont(size: 20, weight: FontWeight.Bold),
-                            Text = judgement.Count.ToString("N0")
-                        }
+                            Font = OsuFont.GetFont(size: 20, weight: FontWeight.Bold)
+                        }, judgement.Count, v => Math.Floor(v).ToString("N0"), at, count_duration)
                     }
-                }
+                }, at)
             };
         }
     }

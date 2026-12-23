@@ -24,11 +24,14 @@ namespace osu_replay_renderer_netcore.Audio
         /// <summary>The sound fades out over this long at its end, where the card ends before the rank's ring does.</summary>
         private const double fade = 0.3;
 
-        private const double ticks_start = 450;
-        private const double ticks_length = 3000;
+        /// <summary>When the ticks begin, in milliseconds. The card counts the score up along with them.</summary>
+        public const double TICKS_START = 450;
 
-        /// <summary>Time from the last tick to the rank landing.</summary>
-        private const double landing_delay = 150;
+        /// <summary>How long the ticks go on for. They slow down as a sine does (<c>Easing.OutSine</c>).</summary>
+        public const double TICKS_LENGTH = 3000;
+
+        /// <summary>When the rank lands, a moment after the last tick.</summary>
+        public const double LANDING = TICKS_START + TICKS_LENGTH + 150;
 
         /// <summary>How far up the ticks climb for a rank, as an accuracy, and what the rank lands with.</summary>
         private static (double climb, string landing) of(ScoreRank rank)
@@ -83,11 +86,11 @@ namespace osu_replay_renderer_netcore.Audio
             play(sound, swoosh, 7, 0.4, 1);
 
             // Fast and low at first, then slower and higher, both easing out.
-            for (double t = 0; t < ticks_length;)
+            for (double t = 0; t < TICKS_LENGTH;)
             {
-                double eased = Math.Sin(t / ticks_length * Math.PI / 2);
+                double eased = Math.Sin(t / TICKS_LENGTH * Math.PI / 2);
 
-                play(sound, tick, ticks_start + t, 0.6 + 0.4 * eased, 1 + climb * eased);
+                play(sound, tick, TICKS_START + t, 0.6 + 0.4 * eased, 1 + climb * eased);
                 t += 18 + (300 - 18) * eased;
             }
 
@@ -102,12 +105,12 @@ namespace osu_replay_renderer_netcore.Audio
             for (int i = 0; i < marks.Count; i++)
             {
                 double part = marks[i] / climb;
-                double at = part < 1 ? ticks_length * (1 - Math.Pow(1 - part, 0.1)) : ticks_length * 0.55;
+                double at = part < 1 ? TICKS_LENGTH * (1 - Math.Pow(1 - part, 0.1)) : TICKS_LENGTH * 0.55;
 
-                play(sound, marks[i] == 1.0 ? lastChime : chime, ticks_start + Math.Min(at, ticks_length * 0.55) + i * 70, 0.9, 1);
+                play(sound, marks[i] == 1.0 ? lastChime : chime, TICKS_START + Math.Min(at, TICKS_LENGTH * 0.55) + i * 70, 0.9, 1);
             }
 
-            play(sound, land, ticks_start + ticks_length + landing_delay, 1, 1);
+            play(sound, land, LANDING, 1, 1);
 
             // Brought under full scale, since everything in the output is mixed as it is.
             float peak = 0;
