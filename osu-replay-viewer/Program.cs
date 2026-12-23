@@ -81,6 +81,7 @@ namespace osu_replay_renderer_netcore
             OptionDescription noHitErrorBar;
             OptionDescription noScorePanel;
             OptionDescription noResultsSound;
+            OptionDescription leaderboardByPp;
             OptionDescription musicVolume;
             OptionDescription effectVolume;
             OptionDescription test;
@@ -289,6 +290,12 @@ namespace osu_replay_renderer_netcore
                         Name = "No Results Sound",
                         Description = "Leave out the sound that goes with the results card",
                         DoubleDashes = new[] { "no-results-sound" }
+                    },
+                    leaderboardByPp = new()
+                    {
+                        Name = "Leaderboard By PP",
+                        Description = "Put the leaderboards, during play and on the results card, in order of performance points instead of score",
+                        DoubleDashes = new[] { "leaderboard-by-pp" }
                     },
                     noScorePanel = new()
                     {
@@ -513,6 +520,7 @@ namespace osu_replay_renderer_netcore
                 game.ShowHitErrorBar = !noHitErrorBar.Triggered;
                 game.ShowScorePanel = !noScorePanel.Triggered;
                 game.ResultsSound = !noResultsSound.Triggered;
+                osu_replay_renderer_netcore.Online.OnlineContext.ByPerformance = leaderboardByPp.Triggered;
 
                 FFmpegProgram.Executable = FFmpegProgram.Find(ffmpegPath.Triggered ? ffmpegPath[0] : null);
                 if (!editing && !FFmpegProgram.IsUsable()) throw new CLIException

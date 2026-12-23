@@ -94,7 +94,8 @@ namespace osu_replay_renderer_netcore.HUD
         /// <param name="timedAttributes">The map's difficulty up to each object, once it has been worked out.</param>
         public LiveLeaderboard(List<SoloScoreInfo> scores, Func<List<TimedDifficultyAttributes>> timedAttributes)
         {
-            this.scores = scores.OrderByDescending(s => s.TotalScore).ToList();
+            // Put in order once every score's performance points are known, in load().
+            this.scores = scores.ToList();
             this.timedAttributes = timedAttributes;
         }
 
@@ -140,11 +141,10 @@ namespace osu_replay_renderer_netcore.HUD
 
             string ownName = ownInfo.User?.Username;
 
-            for (int i = 0; i < scores.Count; i++)
+            // Scores on maps that give no performance points still get theirs worked out;
+            // all of them before any is placed, as the order may depend on it.
+            foreach (var entry in scores)
             {
-                var entry = scores[i];
-
-                // Scores on maps that give no performance points still get theirs worked out.
                 if (entry.PP == null)
                 {
                     try
@@ -156,6 +156,15 @@ namespace osu_replay_renderer_netcore.HUD
                         Console.WriteLine($"Performance points of {entry.User?.Username} could not be calculated: {e.Message}");
                     }
                 }
+            }
+
+            var ordered = scores.OrderByDescending(standing).ThenByDescending(s => s.TotalScore).ToList();
+            scores.Clear();
+            scores.AddRange(ordered);
+
+            for (int i = 0; i < scores.Count; i++)
+            {
+                var entry = scores[i];
 
                 Mod[] mods = Array.Empty<Mod>();
 
@@ -244,7 +253,8 @@ namespace osu_replay_renderer_netcore.HUD
             own.Set(gameplayState.Score.ScoreInfo.User?.Username ?? "?", livePerformance, total, scoreProcessor.HighestCombo.Value, misses, scoreProcessor.Accuracy.Value, scoreProcessor.Rank.Value);
 
             // Level with a score counts as past it.
-            int now = 1 + scores.Count(s => s.TotalScore > total);
+            double mine = Online.OnlineContext.ByPerformance ? livePerformance : total;
+            int now = 1 + scores.Count(s => standing(s) > mine);
 
             if (now != position)
             {
@@ -287,6 +297,10 @@ namespace osu_replay_renderer_netcore.HUD
             own.MoveToY(y, duration, Easing.Out);
             markerHolder.MoveToY(y + (row_height - markerHolder.Height) / 2, duration, Easing.Out);
         }
+
+        /// <summary>What a score is ranked by: its performance points or its total, as was asked for.</summary>
+        private static double standing(SoloScoreInfo score)
+            => Online.OnlineContext.ByPerformance ? score.PP ?? 0 : score.TotalScore;
 
         private double? calculatePerformance(ScoreInfo score)
         {

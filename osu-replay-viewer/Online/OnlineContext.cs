@@ -16,6 +16,12 @@ namespace osu_replay_renderer_netcore.Online
         /// <summary>The beatmap's global leaderboard, best first. Null when it was not fetched.</summary>
         public static List<SoloScoreInfo> Leaderboard;
 
+        /// <summary>
+        /// Whether the leaderboards are put in order of performance points rather than of
+        /// score. The website gives them by score, and that is how they are unless this is set.
+        /// </summary>
+        public static bool ByPerformance;
+
         /// <summary>Whether the beatmap is ranked, loved and so on. Null when unknown.</summary>
         public static BeatmapOnlineStatus? Status;
     }

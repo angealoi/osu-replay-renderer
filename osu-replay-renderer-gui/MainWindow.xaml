@@ -249,6 +249,8 @@
                                     <TextBlock Style="{StaticResource Heading}" Text="HUD" />
                                     <CheckBox x:Name="HudCheck" Content="HUD (점수, 콤보, 정확도)" />
                                     <CheckBox x:Name="LeaderboardCheck" Content="순위표" />
+                                    <TextBlock Style="{StaticResource Label}" Margin="0,4,0,4" Text="순위표 정렬 (게임 중 · 결과 화면)" />
+                                    <ComboBox x:Name="LeaderboardSortBox" Margin="0,0,0,8" />
                                     <CheckBox x:Name="KeyHistoryCheck" Content="키 입력 기록 (누른 길이가 타일로 흐름)" />
                                     <CheckBox x:Name="HitErrorBarCheck" Content="히트 에러 바 (콤보 · UR · PP)" />
                                     <CheckBox x:Name="ScorePanelCheck" Content="점수 패널 (진행 바 · 점수 · 정확도 · 랭크)" />

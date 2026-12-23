@@ -116,6 +116,8 @@ namespace OsuReplayRendererGui
             ApiClientIdBox.Text = settings.ApiClientId ?? "";
             ApiClientSecretBox.Password = settings.GetApiClientSecret();
 
+            LeaderboardSortBox.ItemsSource = new[] { "점수 순", "PP 순" };
+
             IntroBox.ItemsSource = new[]
             {
                 new Choice<int>("넣지 않음", 0),
@@ -429,6 +431,7 @@ namespace OsuReplayRendererGui
             if (!game.HitErrorBar) arguments.Add("--no-hit-error-bar");
             if (!game.ScorePanel) arguments.Add("--no-score-panel");
             if (!game.ResultsSound) arguments.Add("--no-results-sound");
+            if (game.LeaderboardByPp) arguments.Add("--leaderboard-by-pp");
             renderer.Environment_["OSU_RR_PARTS"] = game.Parts ? "0" : "1";
 
             saveSettings();
@@ -599,6 +602,7 @@ namespace OsuReplayRendererGui
             PartsCheck.IsChecked = game.Parts;
             HudCheck.IsChecked = game.Hud;
             LeaderboardCheck.IsChecked = game.Leaderboard;
+            LeaderboardSortBox.SelectedIndex = game.LeaderboardByPp ? 1 : 0;
             HitLightingCheck.IsChecked = game.HitLighting;
             DownloadBackgroundCheck.IsChecked = game.DownloadBackgrounds;
             StoryboardCheck.IsChecked = game.Storyboard;
@@ -626,6 +630,7 @@ namespace OsuReplayRendererGui
             ResultsSeconds = (ResultsBox.SelectedItem as Choice<int>)?.Value ?? 5,
             Hud = HudCheck.IsChecked == true,
             Leaderboard = LeaderboardCheck.IsChecked == true,
+            LeaderboardByPp = LeaderboardSortBox.SelectedIndex == 1,
             HitLighting = HitLightingCheck.IsChecked == true,
             DownloadBackgrounds = DownloadBackgroundCheck.IsChecked == true,
             Storyboard = StoryboardCheck.IsChecked == true,
@@ -918,6 +923,8 @@ namespace OsuReplayRendererGui
         public int ResultsSeconds { get; set; } = 5;
         public bool Hud { get; set; } = true;
         public bool Leaderboard { get; set; } = true;
+        /// <summary>Whether the leaderboards are in order of performance points rather than of score.</summary>
+        public bool LeaderboardByPp { get; set; }
         public bool HitLighting { get; set; } = true;
         public bool DownloadBackgrounds { get; set; } = true;
         public bool Storyboard { get; set; } = true;

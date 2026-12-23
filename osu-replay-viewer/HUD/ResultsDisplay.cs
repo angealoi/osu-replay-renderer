@@ -58,6 +58,7 @@ namespace osu_replay_renderer_netcore.HUD
             this.difficultyCache = difficultyCache;
 
             double? pp = score.PP ?? calculatePerformance(score);
+            ownPerformance = pp;
             double? unstableRate = score.HitEvents.CalculateUnstableRate()?.Result;
             int maxCombo = score.GetMaximumAchievableCombo();
 
@@ -252,6 +253,8 @@ namespace osu_replay_renderer_netcore.HUD
         /// The beatmap's best scores worldwide in two columns, with this play picked out when it
         /// is among them. Nothing at all when the leaderboard was not fetched or is empty.
         /// </summary>
+        private double? ownPerformance;
+
         private Drawable createLeaderboard(OsuColour colours)
         {
             List<SoloScoreInfo> scores = OnlineContext.Leaderboard;
@@ -259,13 +262,33 @@ namespace osu_replay_renderer_netcore.HUD
             if (scores == null || scores.Count == 0)
                 return Empty();
 
+            if (OnlineContext.ByPerformance)
+            {
+                // The order depends on every score's points, so all are worked out, not only those shown.
+                foreach (SoloScoreInfo entry in scores.Where(e => e.PP == null))
+                {
+                    try
+                    {
+                        entry.PP = calculatePerformance(entry.ToScoreInfo(rulesets, score.BeatmapInfo));
+                    }
+                    catch (Exception e)
+                    {
+                        Console.WriteLine($"Performance points of {entry.User?.Username} could not be calculated: {e.Message}");
+                    }
+                }
+
+                scores = scores.OrderByDescending(s => s.PP ?? 0).ThenByDescending(s => s.TotalScore).ToList();
+            }
+
             // This play itself when the website has it, otherwise where its score would stand.
             int own = scores.FindIndex(s => score.OnlineID > 0 && s.ID == (ulong)score.OnlineID);
             if (own < 0 && player != null)
                 own = scores.FindIndex(s => s.UserID == player.OnlineID && s.TotalScore == score.TotalScore);
 
             bool onBoard = own >= 0;
-            int standing = onBoard ? own : scores.Count(s => s.TotalScore > score.TotalScore);
+            int standing = onBoard ? own
+                : OnlineContext.ByPerformance ? scores.Count(s => (s.PP ?? 0) > (ownPerformance ?? 0))
+                : scores.Count(s => s.TotalScore > score.TotalScore);
 
             string placement = onBoard ? $"THIS PLAY  #{standing + 1}"
                 : standing < scores.Count ? $"THIS PLAY WOULD BE  #{standing + 1}"
