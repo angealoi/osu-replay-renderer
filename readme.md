@@ -8,7 +8,7 @@ osu!lazer의 게임 코드를 그대로 불러 쓰기 때문에, lazer 전용 �
 
 ![인트로 카드, 플레이, 결과 카드가 차례로 나오는 예시](docs/demo.webp)
 
-<sub>모션 블러 8배로 렌더링한 예시입니다. 곡: USAO - Knight Rider, 비트맵: Visionary (archie's Another). 곡과 비트맵의 권리는 각 제작자에게 있습니다.</sub>
+<sub>모션 블러 8배로 렌더링한 예시입니다. 곡: USAO - Knight Rider, 비트맵: Visionary (archie's Another). 곡, 비트맵, 배경 이미지의 권리는 각 제작자에게 있습니다.</sub>
 
 - [화면](#화면)
 - [사용법](#사용법)
@@ -26,6 +26,8 @@ osu!lazer의 게임 코드를 그대로 불러 쓰기 때문에, lazer 전용 �
 | ![인트로 카드](docs/intro.jpg) | ![결과 카드](docs/result.jpg) |
 
 ![플레이 중 화면](docs/play.jpg)
+
+맵의 배경 이미지는 인트로와 결과에서 흐리게 깔리고 카드 위쪽에도 들어갑니다. 플레이 중에는 어둡게 깔리며, 어둡기는 설정에서 바꿉니다.
 
 온라인 순위표와 프로필 사진은 osu! API 정보를 넣었을 때 나옵니다. 위 예시는 넣지 않고 만든 것입니다.
 
