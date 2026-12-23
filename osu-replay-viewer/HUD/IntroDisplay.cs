@@ -9,6 +9,7 @@ using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.Primitives;
 using osu.Framework.Graphics.Sprites;
 using osu.Framework.Graphics.Textures;
+using osu.Framework.IO.Stores;
 using osu.Framework.Localisation;
 using osu.Framework.Platform;
 using osu.Game.Beatmaps;
@@ -22,6 +23,7 @@ using osu.Game.Screens.Play.HUD;
 using osu.Game.Utils;
 using osuTK;
 using osuTK.Graphics;
+using osu_replay_renderer_netcore.Audio;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -66,6 +68,8 @@ namespace osu_replay_renderer_netcore.HUD
                                                               .OrderBy(a => displayOrder(a.Acronym))
                                                               .ToList();
 
+            bars = attributes.Count;
+
             var metadata = beatmap.BeatmapInfo.Metadata;
             double rate = Math.Max(ModUtils.CalculateRateWithMods(mods), 0.01);
             double bpm = beatmap.BeatmapInfo.BPM * rate;
@@ -96,14 +100,29 @@ namespace osu_replay_renderer_netcore.HUD
         private const double attributes_at = 340;
         private const double footer_at = 640;
 
+        // A little further apart than the bars themselves come in, for each to be heard.
+        private const double taps_apart = 115;
+        private int bars;
+
         /// <summary>The star rating is counted up, by the display itself, from the moment it is told.</summary>
         private bool starsShown;
+
+        private static double speedFor(double seconds) => Math.Min(1, seconds / 2);
+
+        /// <summary>The sound for all of this, beginning with <see cref="Appear"/>, or null when it cannot be made.</summary>
+        public AudioBuffer CreateSound(IResourceStore<byte[]> resources, double seconds, double volume)
+        {
+            double speed = speedFor(seconds);
+            double[] taps = Enumerable.Range(0, bars).Select(i => (attributes_at + i * taps_apart) * speed).ToArray();
+
+            return IntroSound.Create(resources, taps, Math.Max(footer_at, attributes_at + bars * taps_apart - 10) * speed, volume);
+        }
 
         /// <summary>Bring the card in, and then what is on it.</summary>
         /// <param name="seconds">How long the card is up. In a short time everything comes faster.</param>
         public void Appear(double seconds)
         {
-            double speed = Math.Min(1, seconds / 2);
+            double speed = speedFor(seconds);
 
             card.Appear();
             reveal.Play(speed);

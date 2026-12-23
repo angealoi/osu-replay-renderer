@@ -68,8 +68,8 @@ namespace osu_replay_renderer_netcore
         /// <summary>Show the progress bar, score, accuracy and rank at the top (<see cref="HUD.ScorePanel"/>).</summary>
         public bool ShowScorePanel = true;
 
-        /// <summary>Play the sound that goes with the results card (<see cref="Audio.ResultsSound"/>).</summary>
-        public bool ResultsSound = true;
+        /// <summary>Play the sounds that go with the cards (<see cref="Audio.IntroSound"/>, <see cref="Audio.ResultsSound"/>).</summary>
+        public bool CardSounds = true;
 
         /// <summary>osu!lazer settings to apply before the replay loads, by name.</summary>
         public List<(string name, string value)> SettingOverrides = new();
@@ -1018,7 +1018,7 @@ namespace osu_replay_renderer_netcore
                 SelectSkin(skin);
             }
             
-            RecorderReplayPlayerLoader loader = new RecorderReplayPlayerLoader(Player) { IntroSeconds = IntroSeconds };
+            RecorderReplayPlayerLoader loader = new RecorderReplayPlayerLoader(Player) { IntroSeconds = IntroSeconds, SoundsFrom = CardSounds ? Resources : null };
             ScreenStack.Push(loader);
             ScreenStack.ScreenPushed += ScreenStack_ScreenPushed;
 
@@ -1064,9 +1064,9 @@ namespace osu_replay_renderer_netcore
                     shown.StartedAt = Time.Current;
                 }
 
-                if (ResultsSound && ResultsScreenSeconds > 0 && newScreen is RecorderResultsScreen results)
+                if (CardSounds && ResultsScreenSeconds > 0 && newScreen is RecorderResultsScreen results)
                 {
-                    var sound = osu_replay_renderer_netcore.Audio.ResultsSound.Create(Resources, results.Rank, recordHost.EffectVolume, ResultsScreenSeconds);
+                    var sound = osu_replay_renderer_netcore.Audio.ResultsSound.Create(Resources, results.Rank, recordHost.CardVolume, ResultsScreenSeconds);
 
                     if (sound != null)
                     {

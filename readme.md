@@ -136,7 +136,7 @@ dotnet publish osu-replay-renderer-gui -c Release -o dist
 |---|---|---|
 | [ppy/osu](https://github.com/ppy/osu) | 게임 재생, 판정, 난이도와 PP 계산, 화면 요소. `ppy.osu.Game`과 네 가지 룰셋 패키지. | MIT |
 | [ppy/osu-framework](https://github.com/ppy/osu-framework) | 그래픽, 소리, 입력의 바탕 | MIT |
-| [ppy/osu-resources](https://github.com/ppy/osu-resources) | 게임의 글꼴, 효과음, 그림. 결과 카드의 랭크 효과음도 여기 것입니다. | CC BY-NC 4.0 |
+| [ppy/osu-resources](https://github.com/ppy/osu-resources) | 게임의 글꼴, 효과음, 그림. 인트로 카드와 결과 카드의 효과음도 여기 것입니다. | CC BY-NC 4.0 |
 | [realm/realm-dotnet](https://github.com/realm/realm-dotnet) | lazer 데이터베이스 읽기 | Apache-2.0 |
 | [ManagedBass](https://github.com/ManagedBass/ManagedBass) | 소리 라이브러리 BASS를 .NET에서 쓰게 해 주는 연결부 | MIT |
 | [BASS](https://www.un4seen.com/) | 소리 재생과 디코딩 | 독점 라이선스 |

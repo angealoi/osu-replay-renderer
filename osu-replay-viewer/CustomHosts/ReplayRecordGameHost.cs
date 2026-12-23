@@ -115,7 +115,10 @@ namespace osu_replay_renderer_netcore.CustomHosts
         public double MusicVolume { get; set; } = 1;
 
         /// <summary>Loudness of hit sounds in the output, where 1 leaves them as they are.</summary>
-        public double EffectVolume { get; set; } = 1;
+        public double HitSoundVolume { get; set; } = 1;
+
+        /// <summary>Loudness of the sounds that go with the intro and results cards, where 1 leaves them as they are.</summary>
+        public double CardVolume { get; set; } = 1;
 
         /// <summary>
         /// Note that the game started playing a sound, so it ends up in the output audio.
@@ -128,7 +131,7 @@ namespace osu_replay_renderer_netcore.CustomHosts
             if (buffer == null) return;
 
             double pitch = sample.AggregateFrequency.Value == 1 ? 1 : sample.Frequency.Value * sample.AggregateFrequency.Value;
-            double volume = sample.Volume.Value * sample.AggregateVolume.Value * EffectVolume;
+            double volume = sample.Volume.Value * sample.AggregateVolume.Value * HitSoundVolume;
             var (left, right) = sidesOf(sample);
 
             AudioJournal.BufferAt(AudioTimeSeconds, AudioJournal.Pitched(buffer, pitch), volume * left, volume * right);
@@ -168,7 +171,7 @@ namespace osu_replay_renderer_netcore.CustomHosts
         /// <summary>Note how a repeated sound sounds at the moment.</summary>
         public void LoopContinues(LoopingSound loop, ISample sample)
         {
-            double volume = sample.AggregateVolume.Value * EffectVolume;
+            double volume = sample.AggregateVolume.Value * HitSoundVolume;
             var (left, right) = sidesOf(sample);
 
             loop.Follow(OutputTimeSeconds, volume * left, volume * right, sample.AggregateFrequency.Value);

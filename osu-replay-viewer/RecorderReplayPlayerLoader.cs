@@ -1,11 +1,13 @@
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
+using osu.Framework.IO.Stores;
 using osu.Framework.Platform;
 using osu.Framework.Testing;
 using osu.Game.Screens.Play;
 using osu_replay_renderer_netcore.CustomHosts;
 using osu_replay_renderer_netcore.HUD;
+using System;
 using System.Linq;
 
 namespace osu_replay_renderer_netcore
@@ -19,6 +21,9 @@ namespace osu_replay_renderer_netcore
     {
         /// <summary>How long the intro is held in the video. 0 starts the video at gameplay.</summary>
         public double IntroSeconds { get; set; }
+
+        /// <summary>Where the game's sounds are, for the intro card to have one. Without it the card is silent.</summary>
+        public IResourceStore<byte[]> SoundsFrom { get; set; }
 
         /// <summary>Time given to the screen's own fade-ins to finish before recording starts.</summary>
         private const double settle_time = 700;
@@ -63,6 +68,21 @@ namespace osu_replay_renderer_netcore
 
         private IntroDisplay intro;
 
+        private void showIntro()
+        {
+            intro.Appear(IntroSeconds);
+
+            if (SoundsFrom == null) return;
+
+            var host = (ReplayRecordGameHost)gameHost;
+            var sound = intro.CreateSound(SoundsFrom, IntroSeconds, host.CardVolume);
+
+            if (sound != null)
+                host.PlaceSound(sound);
+            else
+                Console.WriteLine("The sound of the intro card could not be made: the game's sounds are not as expected.");
+        }
+
         protected override void Update()
         {
             base.Update();
@@ -92,7 +112,7 @@ namespace osu_replay_renderer_netcore
                 ((ReplayRecordGameHost)gameHost).StartCapture();
 
                 // The video opens on the bare background for a moment, then the card comes in.
-                Scheduler.AddDelayed(() => intro.Appear(IntroSeconds), appear_delay);
+                Scheduler.AddDelayed(showIntro, appear_delay);
             }
             else if (Time.Current - introStartedAt >= appear_delay + InfoCard.APPEAR_DURATION + IntroSeconds * 1000)
                 introFinished = true;

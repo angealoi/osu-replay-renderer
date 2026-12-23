@@ -34,7 +34,7 @@ namespace OsuReplayRendererGui
         /// <summary>The beatmap archive to go with <see cref="externalReplay"/>, when the game's library cannot supply it.</summary>
         private string? externalBeatmap;
 
-        private readonly SliderEntry dimEntry, blurEntry, cursorEntry, musicEntry, effectEntry;
+        private readonly SliderEntry dimEntry, blurEntry, cursorEntry, musicEntry, hitSoundEntry, cardEntry;
 
         private string? lastOutput;
         private bool cancelled;
@@ -145,7 +145,8 @@ namespace OsuReplayRendererGui
             blurEntry = new SliderEntry(BlurSlider, 0);
             cursorEntry = new SliderEntry(CursorSlider, 2);
             musicEntry = new SliderEntry(MusicSlider, 0);
-            effectEntry = new SliderEntry(EffectSlider, 0);
+            hitSoundEntry = new SliderEntry(HitSoundSlider, 0);
+            cardEntry = new SliderEntry(CardSlider, 0);
 
             showGameSettings(settings.Game);
             showFFmpeg();
@@ -457,7 +458,8 @@ namespace OsuReplayRendererGui
             arguments.AddRange(new[]
             {
                 "--volume-music", number(game.MusicVolume),
-                "--volume-effects", number(game.EffectVolume),
+                "--volume-hitsounds", number(game.HitSoundVolume),
+                "--volume-cards", number(game.CardVolume),
                 "--results-seconds", game.ResultsSeconds.ToString(),
                 "--intro-seconds", game.IntroSeconds.ToString()
             });
@@ -466,7 +468,7 @@ namespace OsuReplayRendererGui
             if (!game.KeyHistory) arguments.Add("--no-key-history");
             if (!game.HitErrorBar) arguments.Add("--no-hit-error-bar");
             if (!game.ScorePanel) arguments.Add("--no-score-panel");
-            if (!game.ResultsSound) arguments.Add("--no-results-sound");
+            if (!game.CardSounds) arguments.Add("--no-card-sounds");
             if (game.LeaderboardByPp) arguments.Add("--leaderboard-by-pp");
             renderer.Environment_["OSU_RR_PARTS"] = game.Parts ? "0" : "1";
             // A preset chosen here is not to be swapped for a faster one.
@@ -690,10 +692,11 @@ namespace OsuReplayRendererGui
             BlurSlider.Value = game.Blur;
             CursorSlider.Value = game.CursorSize;
             MusicSlider.Value = game.MusicVolume;
-            EffectSlider.Value = game.EffectVolume;
+            HitSoundSlider.Value = game.HitSoundVolume;
+            CardSlider.Value = game.CardVolume;
             IntroBox.SelectedItem = IntroBox.Items.Cast<Choice<int>>().FirstOrDefault(c => c.Value == game.IntroSeconds) ?? IntroBox.Items[1];
             ResultsBox.SelectedItem = ResultsBox.Items.Cast<Choice<int>>().FirstOrDefault(c => c.Value == game.ResultsSeconds) ?? ResultsBox.Items[2];
-            ResultsSoundCheck.IsChecked = game.ResultsSound;
+            CardSoundsCheck.IsChecked = game.CardSounds;
             PartsCheck.IsChecked = game.Parts;
             HudCheck.IsChecked = game.Hud;
             LeaderboardCheck.IsChecked = game.Leaderboard;
@@ -720,7 +723,8 @@ namespace OsuReplayRendererGui
             Blur = Math.Round(BlurSlider.Value),
             CursorSize = Math.Round(CursorSlider.Value, 2),
             MusicVolume = Math.Round(MusicSlider.Value),
-            EffectVolume = Math.Round(EffectSlider.Value),
+            HitSoundVolume = Math.Round(HitSoundSlider.Value),
+            CardVolume = Math.Round(CardSlider.Value),
             IntroSeconds = (IntroBox.SelectedItem as Choice<int>)?.Value ?? 2,
             ResultsSeconds = (ResultsBox.SelectedItem as Choice<int>)?.Value ?? 5,
             Hud = HudCheck.IsChecked == true,
@@ -738,7 +742,7 @@ namespace OsuReplayRendererGui
             KeyHistory = KeyHistoryCheck.IsChecked == true,
             HitErrorBar = HitErrorBarCheck.IsChecked == true,
             ScorePanel = ScorePanelCheck.IsChecked == true,
-            ResultsSound = ResultsSoundCheck.IsChecked == true,
+            CardSounds = CardSoundsCheck.IsChecked == true,
             Parts = PartsCheck.IsChecked == true,
             FadeOnLowHealth = FadeOnLowHealthCheck.IsChecked == true,
             LightenDuringBreaks = LightenDuringBreaksCheck.IsChecked == true,
@@ -1015,7 +1019,11 @@ namespace OsuReplayRendererGui
         public double Blur { get; set; }
         public double CursorSize { get; set; } = 1;
         public double MusicVolume { get; set; } = 100;
-        public double EffectVolume { get; set; } = 100;
+
+        // Saved under the name it had when it was for every sound but the song.
+        [System.Text.Json.Serialization.JsonPropertyName("EffectVolume")]
+        public double HitSoundVolume { get; set; } = 100;
+        public double CardVolume { get; set; } = 100;
         public int IntroSeconds { get; set; } = 2;
         public int ResultsSeconds { get; set; } = 5;
         public bool Hud { get; set; } = true;
@@ -1034,7 +1042,9 @@ namespace OsuReplayRendererGui
         public bool KeyHistory { get; set; } = true;
         public bool HitErrorBar { get; set; } = true;
         public bool ScorePanel { get; set; } = true;
-        public bool ResultsSound { get; set; } = true;
+        // Saved under the name it had when only the results card had a sound.
+        [System.Text.Json.Serialization.JsonPropertyName("ResultsSound")]
+        public bool CardSounds { get; set; } = true;
 
         /// <summary>Render the video in several stretches at once.</summary>
         public bool Parts { get; set; } = true;

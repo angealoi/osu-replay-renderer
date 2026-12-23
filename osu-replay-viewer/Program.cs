@@ -80,10 +80,11 @@ namespace osu_replay_renderer_netcore
             OptionDescription noKeyHistory;
             OptionDescription noHitErrorBar;
             OptionDescription noScorePanel;
-            OptionDescription noResultsSound;
+            OptionDescription noCardSounds;
             OptionDescription leaderboardByPp;
             OptionDescription musicVolume;
-            OptionDescription effectVolume;
+            OptionDescription hitSoundVolume;
+            OptionDescription cardVolume;
             OptionDescription test;
             OptionDescription importBeatmap;
             OptionDescription lazerDirectory;
@@ -285,11 +286,11 @@ namespace osu_replay_renderer_netcore
                         Description = "Leave out the strip with the combo, hit error bar, unstable rate and pp, and keep the game's own hit error meters",
                         DoubleDashes = new[] { "no-hit-error-bar" }
                     },
-                    noResultsSound = new()
+                    noCardSounds = new()
                     {
-                        Name = "No Results Sound",
-                        Description = "Leave out the sound that goes with the results card",
-                        DoubleDashes = new[] { "no-results-sound" }
+                        Name = "No Card Sounds",
+                        Description = "Leave out the sounds that go with the intro and results cards",
+                        DoubleDashes = new[] { "no-card-sounds", "no-results-sound" }
                     },
                     leaderboardByPp = new()
                     {
@@ -324,11 +325,19 @@ namespace osu_replay_renderer_netcore
                         Parameters = new[] { "Percent = 100" },
                         ProcessedParameters = new[] { "100" }
                     },
-                    effectVolume = new()
+                    hitSoundVolume = new()
                     {
-                        Name = "Effect Volume",
+                        Name = "Hit Sound Volume",
                         Description = "Loudness of hit sounds in the video, in percent",
-                        DoubleDashes = new[] { "volume-effects" },
+                        DoubleDashes = new[] { "volume-hitsounds", "volume-effects" },
+                        Parameters = new[] { "Percent = 100" },
+                        ProcessedParameters = new[] { "100" }
+                    },
+                    cardVolume = new()
+                    {
+                        Name = "Card Volume",
+                        Description = "Loudness of the sounds that go with the intro and results cards, in percent",
+                        DoubleDashes = new[] { "volume-cards" },
                         Parameters = new[] { "Percent = 100" },
                         ProcessedParameters = new[] { "100" }
                     },
@@ -519,7 +528,7 @@ namespace osu_replay_renderer_netcore
                 game.ShowKeyHistory = !noKeyHistory.Triggered;
                 game.ShowHitErrorBar = !noHitErrorBar.Triggered;
                 game.ShowScorePanel = !noScorePanel.Triggered;
-                game.ResultsSound = !noResultsSound.Triggered;
+                game.CardSounds = !noCardSounds.Triggered;
                 osu_replay_renderer_netcore.Online.OnlineContext.ByPerformance = leaderboardByPp.Triggered;
 
                 FFmpegProgram.Executable = FFmpegProgram.Find(ffmpegPath.Triggered ? ffmpegPath[0] : null);
@@ -600,7 +609,8 @@ namespace osu_replay_renderer_netcore
                         },
                     AudioOutput = segment != null ? segment + ".f32" : audioOutput,
                     MusicVolume = ParseNumberOrThrow(musicVolume[0]) / 100,
-                    EffectVolume = ParseNumberOrThrow(effectVolume[0]) / 100
+                    HitSoundVolume = ParseNumberOrThrow(hitSoundVolume[0]) / 100,
+                    CardVolume = ParseNumberOrThrow(cardVolume[0]) / 100
                 };
                 if (!editing) host.Encoder = new CustomHosts.Record.ExternalFFmpegEncoder()
                 {

@@ -19,7 +19,7 @@ namespace osu_replay_renderer_netcore.Audio
         /// <summary>How long the sound is, whatever the length of the results card.</summary>
         public const double LENGTH = 5;
 
-        private const int sample_rate = 44100;
+        private const int sample_rate = GameSound.SAMPLE_RATE;
 
         /// <summary>The sound fades out over this long at its end, where the card ends before the rank's ring does.</summary>
         private const double fade = 0.3;
@@ -73,24 +73,24 @@ namespace osu_replay_renderer_netcore.Audio
 
             (double climb, string landing) = of(rank);
 
-            float[] swoosh = read(resources, "swoosh-up");
-            float[] tick = read(resources, "score-tick");
-            float[] chime = read(resources, "badge-dink");
-            float[] lastChime = read(resources, "badge-dink-max");
-            float[] land = read(resources, landing);
+            float[] swoosh = GameSound.Read(resources, "Results/swoosh-up");
+            float[] tick = GameSound.Read(resources, "Results/score-tick");
+            float[] chime = GameSound.Read(resources, "Results/badge-dink");
+            float[] lastChime = GameSound.Read(resources, "Results/badge-dink-max");
+            float[] land = GameSound.Read(resources, $"Results/{landing}");
 
             if (swoosh == null || tick == null || chime == null || lastChime == null || land == null) return null;
 
             var sound = new AudioBuffer(new AudioFormat { Channels = 2, SampleRate = sample_rate, PCMSize = 2 }, (int)(length * sample_rate));
 
-            play(sound, swoosh, 7, 0.4, 1);
+            GameSound.Mix(sound, swoosh, 7, 0.4, 1);
 
             // Fast and low at first, then slower and higher, both easing out.
             for (double t = 0; t < TICKS_LENGTH;)
             {
                 double eased = Math.Sin(t / TICKS_LENGTH * Math.PI / 2);
 
-                play(sound, tick, TICKS_START + t, 0.6 + 0.4 * eased, 1 + climb * eased);
+                GameSound.Mix(sound, tick, TICKS_START + t, 0.6 + 0.4 * eased, 1 + climb * eased);
                 t += 18 + (300 - 18) * eased;
             }
 
@@ -107,10 +107,10 @@ namespace osu_replay_renderer_netcore.Audio
                 double part = marks[i] / climb;
                 double at = part < 1 ? TICKS_LENGTH * (1 - Math.Pow(1 - part, 0.1)) : TICKS_LENGTH * 0.55;
 
-                play(sound, marks[i] == 1.0 ? lastChime : chime, TICKS_START + Math.Min(at, TICKS_LENGTH * 0.55) + i * 70, 0.9, 1);
+                GameSound.Mix(sound, marks[i] == 1.0 ? lastChime : chime, TICKS_START + Math.Min(at, TICKS_LENGTH * 0.55) + i * 70, 0.9, 1);
             }
 
-            play(sound, land, LANDING, 1, 1);
+            GameSound.Mix(sound, land, LANDING, 1, 1);
 
             // Brought under full scale, since everything in the output is mixed as it is.
             float peak = 0;
@@ -128,70 +128,6 @@ namespace osu_replay_renderer_netcore.Audio
             }
 
             return sound;
-        }
-
-        /// <summary>Mix a sound in, starting at a time, played faster and higher by <paramref name="pitch"/>.</summary>
-        private static void play(AudioBuffer into, float[] sound, double atMilliseconds, double volume, double pitch)
-        {
-            int start = (int)(atMilliseconds * sample_rate / 1000);
-            int frames = sound.Length / 2;
-            int count = (int)(frames / pitch) - 1;
-
-            for (int i = 0; i < count && start + i < into.Samples; i++)
-            {
-                double position = i * pitch;
-                int whole = (int)position;
-                double part = position - whole;
-
-                for (int channel = 0; channel < 2; channel++)
-                {
-                    double value = sound[2 * whole + channel] * (1 - part) + sound[2 * (whole + 1) + channel] * part;
-                    into.Data[2 * (start + i) + channel] += (float)(value * volume);
-                }
-            }
-        }
-
-        /// <summary>One of the game's results sounds as stereo frames, or null when it is not as expected.</summary>
-        private static float[] read(IResourceStore<byte[]> resources, string name)
-        {
-            byte[] file = resources.Get($"Samples/Results/{name}.wav");
-            if (file == null || file.Length < 44) return null;
-
-            int channels = 0, rate = 0, bits = 0;
-
-            // A wave file is a run of named chunks; the format comes before the sound itself.
-            for (int at = 12; at + 8 <= file.Length;)
-            {
-                string chunk = System.Text.Encoding.ASCII.GetString(file, at, 4);
-                int size = BitConverter.ToInt32(file, at + 4);
-                int body = at + 8;
-
-                if (chunk == "fmt ")
-                {
-                    channels = BitConverter.ToInt16(file, body + 2);
-                    rate = BitConverter.ToInt32(file, body + 4);
-                    bits = BitConverter.ToInt16(file, body + 14);
-                }
-                else if (chunk == "data")
-                {
-                    if (rate != sample_rate || bits != 16 || channels < 1 || channels > 2) return null;
-
-                    int frames = Math.Min(size, file.Length - body) / (2 * channels);
-                    float[] sound = new float[frames * 2];
-
-                    for (int i = 0; i < frames; i++)
-                    {
-                        sound[2 * i] = BitConverter.ToInt16(file, body + 2 * channels * i) / 32768f;
-                        sound[2 * i + 1] = BitConverter.ToInt16(file, body + 2 * channels * i + 2 * (channels - 1)) / 32768f;
-                    }
-
-                    return sound;
-                }
-
-                at = body + size + (size & 1);
-            }
-
-            return null;
         }
     }
 }

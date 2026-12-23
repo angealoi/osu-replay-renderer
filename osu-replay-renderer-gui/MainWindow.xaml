@@ -227,8 +227,10 @@
                                     <TextBlock Style="{StaticResource Heading}" Text="소리" />
                                     <TextBlock Style="{StaticResource Label}" Margin="0,0,0,4" Text="{Binding Value, ElementName=MusicSlider, StringFormat=음악 볼륨 {0:F0}%}" />
                                     <Slider x:Name="MusicSlider" Minimum="0" Maximum="100" />
-                                    <TextBlock Style="{StaticResource Label}" Text="{Binding Value, ElementName=EffectSlider, StringFormat=효과음 볼륨 {0:F0}%}" />
-                                    <Slider x:Name="EffectSlider" Minimum="0" Maximum="100" />
+                                    <TextBlock Style="{StaticResource Label}" Text="{Binding Value, ElementName=HitSoundSlider, StringFormat=히트사운드 볼륨 {0:F0}%}" />
+                                    <Slider x:Name="HitSoundSlider" Minimum="0" Maximum="100" />
+                                    <TextBlock Style="{StaticResource Label}" Text="{Binding Value, ElementName=CardSlider, StringFormat=카드 효과음 볼륨 {0:F0}%}" />
+                                    <Slider x:Name="CardSlider" Minimum="0" Maximum="100" />
                                 </StackPanel>
                             </Border>
                             <Border Style="{StaticResource Card}" Margin="0">
@@ -238,7 +240,7 @@
                                     <ComboBox x:Name="IntroBox" />
                                     <TextBlock Style="{StaticResource Label}" Text="결과 화면 길이" />
                                     <ComboBox x:Name="ResultsBox" />
-                                    <CheckBox x:Name="ResultsSoundCheck" Margin="0,8,0,0" Content="결과 화면 효과음" />
+                                    <CheckBox x:Name="CardSoundsCheck" Margin="0,8,0,0" Content="카드 효과음" />
                                     <CheckBox x:Name="PartsCheck" Margin="0,8,0,0" Content="여러 구간 동시 렌더링 (빠름)" ToolTip="영상을 여러 구간으로 나눠 동시에 렌더링한 뒤 이어 붙입니다. NVIDIA 인코더는 가장 빠른 프리셋(p1)으로 바뀝니다." />
                                 </StackPanel>
                             </Border>
