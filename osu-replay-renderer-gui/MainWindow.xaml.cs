@@ -733,7 +733,7 @@ namespace OsuReplayRendererGui
             settings.Encoder = EncoderBox.SelectedIndex;
             settings.Quality = QualityBox.SelectedIndex;
             settings.MotionBlur = motionBlur();
-            settings.OutputFolder = OutputFolderBox.Text.Trim();
+            settings.OutputFolder = UserSettings.OutputFolderToKeep(OutputFolderBox.Text.Trim());
             settings.ApiClientId = ApiClientIdBox.Text.Trim();
             settings.SetApiClientSecret(ApiClientSecretBox.Password.Trim());
             if (SkinBox.SelectedItem is SkinChoice skin) settings.Skin = skin.Id;
@@ -951,6 +951,39 @@ namespace OsuReplayRendererGui
         private static string earlierOutputFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "osu-replay-renderer");
 
         public string OutputFolder { get; set; } = defaultOutputFolder;
+
+        /// <summary>
+        /// What to write down for a folder: nothing when it is the one beside the program, so
+        /// that it is worked out again wherever the program is next started from.
+        /// </summary>
+        public static string OutputFolderToKeep(string folder)
+            => same(folder, defaultOutputFolder) ? "" : folder;
+
+        private static bool same(string a, string b)
+            => string.Equals(a.TrimEnd('\\', '/'), b.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Whether a folder is the "videos" beside a place the program is no longer in: what
+        /// earlier versions wrote down in full, and which stays behind when the program is moved.
+        /// </summary>
+        private static bool leftBehind(string folder)
+        {
+            try
+            {
+                string trimmed = folder.TrimEnd('\\', '/');
+                string? parent = Path.GetDirectoryName(trimmed);
+                string? program = Path.GetFileName(Environment.ProcessPath);
+
+                return parent != null && program != null
+                    && string.Equals(Path.GetFileName(trimmed), "videos", StringComparison.OrdinalIgnoreCase)
+                    && !same(parent, osu_replay_renderer_netcore.DataFolder.Parent)
+                    && !File.Exists(Path.Combine(parent, program));
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
         public int Resolution { get; set; } = 1;
         public int Fps { get; set; } = 1;
         public int Encoder { get; set; }
@@ -1002,7 +1035,7 @@ namespace OsuReplayRendererGui
                     var settings = JsonSerializer.Deserialize<UserSettings>(File.ReadAllText(path)) ?? new UserSettings();
 
                     // A folder that was never chosen, only defaulted to, follows the new default.
-                    if (string.IsNullOrWhiteSpace(settings.OutputFolder) || string.Equals(settings.OutputFolder.TrimEnd('\\', '/'), earlierOutputFolder, StringComparison.OrdinalIgnoreCase))
+                    if (string.IsNullOrWhiteSpace(settings.OutputFolder) || same(settings.OutputFolder, earlierOutputFolder) || leftBehind(settings.OutputFolder))
                         settings.OutputFolder = defaultOutputFolder;
 
                     return settings;
