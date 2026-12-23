@@ -4,7 +4,7 @@ osu!lazer 리플레이를 영상으로 만들어 주는 윈도우 프로그램�
 
 osu!lazer의 게임 코드를 그대로 불러 쓰기 때문에, lazer 전용 모드와 판정까지 게임에서 보던 그대로 나옵니다.
 
-**[프로그램 내려받기](https://github.com/angealoi/osu-replay-renderer/releases/latest)** · [예시 영상 보기 (소리 포함, 35초)](docs/sample.mp4)
+**[프로그램 내려받기](https://github.com/angealoi/osu-replay-renderer/releases/latest)** · [예시 영상 받기 (mp4, 소리 포함, 35초)](https://github.com/angealoi/osu-replay-renderer/raw/lazer-upgrade/docs/sample.mp4)
 
 ![인트로 카드, 플레이, 결과 카드가 차례로 나오는 예시](docs/demo.webp)
 
