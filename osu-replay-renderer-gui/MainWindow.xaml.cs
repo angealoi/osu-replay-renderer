@@ -75,6 +75,10 @@ namespace OsuReplayRendererGui
                 new Choice<(string, string)>("NVIDIA AV1 (av1_nvenc)", ("av1_nvenc", "p5"))
             };
 
+            // How much time the encoder spends on each frame. What each choice is called
+            // depends on the encoder; see presetFor().
+            PresetBox.ItemsSource = new[] { "자동 (권장)", "빠름", "균형", "고품질" };
+
             QualityBox.ItemsSource = new[]
             {
                 new Choice<string>("보통 (12 Mbps)", "12M"),
@@ -111,6 +115,7 @@ namespace OsuReplayRendererGui
             FpsBox.SelectedIndex = clamp(settings.Fps, FpsBox);
             EncoderBox.SelectedIndex = clamp(settings.Encoder, EncoderBox);
             QualityBox.SelectedIndex = clamp(settings.Quality, QualityBox);
+            PresetBox.SelectedIndex = clamp(settings.Preset, PresetBox);
             RulesetBox.SelectedIndex = 0;
             OutputFolderBox.Text = settings.OutputFolder;
             ApiClientIdBox.Text = settings.ApiClientId ?? "";
@@ -162,6 +167,22 @@ namespace OsuReplayRendererGui
         }
 
         private static int clamp(int index, ComboBox box) => Math.Clamp(index, 0, box.Items.Count - 1);
+
+        /// <summary>
+        /// What an encoder calls the fast, balanced and high quality presets (1 to 3), or
+        /// null for 0: the preset that comes with the encoder, which the renderer may
+        /// swap for a faster one when rendering in parts.
+        /// </summary>
+        private static string? presetFor(string encoder, int choice)
+        {
+            if (choice < 1 || choice > 3) return null;
+
+            string[] names = encoder.Contains("nvenc") ? new[] { "p1", "p4", "p7" }
+                : encoder.Contains("amf") ? new[] { "speed", "balanced", "quality" }
+                : new[] { "veryfast", "medium", "slow" };
+
+            return names[choice - 1];
+        }
 
         #region Library
 
@@ -367,7 +388,7 @@ namespace OsuReplayRendererGui
                 "--record-resolution", resolution.width.ToString(), resolution.height.ToString(),
                 "--record-fps", ((Choice<int>)FpsBox.SelectedItem).Value.ToString(),
                 "--ffmpeg-encoder", encoder.name,
-                "--ffmpeg-preset", encoder.preset,
+                "--ffmpeg-preset", presetFor(encoder.name, PresetBox.SelectedIndex) ?? encoder.preset,
                 "--ffmpeg-bitrate", ((Choice<string>)QualityBox.SelectedItem).Value
             });
 
@@ -433,6 +454,8 @@ namespace OsuReplayRendererGui
             if (!game.ResultsSound) arguments.Add("--no-results-sound");
             if (game.LeaderboardByPp) arguments.Add("--leaderboard-by-pp");
             renderer.Environment_["OSU_RR_PARTS"] = game.Parts ? "0" : "1";
+            // A preset chosen here is not to be swapped for a faster one.
+            renderer.Environment_["OSU_RR_KEEP_PRESET"] = PresetBox.SelectedIndex > 0 ? "1" : "0";
 
             saveSettings();
             recentLog.Clear();
@@ -737,6 +760,7 @@ namespace OsuReplayRendererGui
             settings.Fps = FpsBox.SelectedIndex;
             settings.Encoder = EncoderBox.SelectedIndex;
             settings.Quality = QualityBox.SelectedIndex;
+            settings.Preset = PresetBox.SelectedIndex;
             settings.MotionBlur = motionBlur();
             settings.OutputFolder = UserSettings.OutputFolderToKeep(OutputFolderBox.Text.Trim());
             settings.ApiClientId = ApiClientIdBox.Text.Trim();
@@ -995,6 +1019,8 @@ namespace OsuReplayRendererGui
         public int Fps { get; set; } = 1;
         public int Encoder { get; set; }
         public int Quality { get; set; } = 1;
+        /// <summary>The encoding preset: 0 leaves it to the program, 1 to 3 are fast, balanced and high quality.</summary>
+        public int Preset { get; set; }
         /// <summary>Frames drawn per frame of the video; 1 is off.</summary>
         public int MotionBlur { get; set; } = 1;
         public Guid Skin { get; set; }

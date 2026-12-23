@@ -611,7 +611,10 @@ namespace osu_replay_renderer_netcore
 
                 // With several parts at once the graphics card's encoder is what holds them up
                 // at its slower settings, unless motion blur leaves it few frames to encode.
-                if (host.Encoder != null && (host.Parts != 1 || host.IsPart) && blending < 4 && host.Encoder.Encoder.Contains("nvenc")
+                // A preset that was chosen on purpose is left as it is.
+                bool chosen = Environment.GetEnvironmentVariable("OSU_RR_KEEP_PRESET") == "1";
+
+                if (!chosen && host.Encoder != null && (host.Parts != 1 || host.IsPart) && blending < 4 && host.Encoder.Encoder.Contains("nvenc")
                     && host.Encoder.Preset is "p2" or "p3" or "p4" or "p5" or "p6" or "p7" or "slow" or "medium" or "fast")
                 {
                     Console.WriteLine($"Encoder preset {host.Encoder.Preset} would hold up rendering in parts; p1 is used.");

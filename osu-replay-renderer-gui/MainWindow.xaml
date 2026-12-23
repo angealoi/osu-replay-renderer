@@ -158,6 +158,8 @@
                                     <ComboBox x:Name="EncoderBox" />
                                     <TextBlock Style="{StaticResource Label}" Text="화질" />
                                     <ComboBox x:Name="QualityBox" />
+                                    <TextBlock Style="{StaticResource Label}" Text="인코딩 프리셋" />
+                                    <ComboBox x:Name="PresetBox" ToolTip="자동: 렌더링 속도에 맞춰 고릅니다. 고품질로 갈수록 같은 화질에 파일이 작아지지만, 여러 구간 동시 렌더링에서는 인코더가 밀려 느려질 수 있습니다." />
                                     <TextBlock Style="{StaticResource Label}" Text="모션 블러" />
                                     <ComboBox x:Name="MotionBlurBox" />
                                 </StackPanel>
