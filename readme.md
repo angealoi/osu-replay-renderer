@@ -53,7 +53,7 @@ HUD 조각과 플레이필드를 끌어서 옮기고 크기를 바꿉니다.
 |---|---|
 | Windows 10 이상 (64비트) | |
 | osu!lazer | 렌더링할 리플레이가 lazer 안에 저장되어 있어야 합니다. 폴더는 자동으로 찾습니다. |
-| [FFmpeg](https://ffmpeg.org/) | `osu-replay-renderer-with-ffmpeg.zip`에 들어 있습니다. exe만 받았다면 `ffmpeg.exe`를 프로그램 옆에 두거나 PATH에 등록합니다. |
+| [FFmpeg](https://ffmpeg.org/) | 내려받는 zip에 들어 있습니다. 직접 빌드했다면 `ffmpeg.exe`를 프로그램 옆에 두거나 PATH에 등록합니다. |
 | osu! API 정보 (선택) | 온라인 순위표와 프로필 사진에 씁니다. 없어도 렌더링은 됩니다. |
 
 ### 순서
