@@ -571,6 +571,9 @@ namespace osu_replay_renderer_netcore
 
                 int parent = 0;
                 string segment = editing ? null : ReplayRecordGameHost.ReadSegment(out parent);
+
+                // Once for a render, before its parts have anything of their own there.
+                if (segment == null) DataFolder.Tidy();
                 if (segment != null) ReplayRecordGameHost.FollowParent(parent);
 
                 host = new ReplayRecordGameHost(STORAGE_NAME, fps * blending)

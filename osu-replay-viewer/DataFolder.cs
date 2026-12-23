@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 
 namespace osu_replay_renderer_netcore
 {
@@ -29,6 +30,76 @@ namespace osu_replay_renderer_netcore
                 Directory.CreateDirectory(folder);
 
                 return path = folder;
+            }
+        }
+
+        /// <summary>How many runs' worth of the game's logs are kept.</summary>
+        private const int runs_of_logs_kept = 3;
+
+        /// <summary>
+        /// Remove what the game leaves behind and nobody reads: the logs of all but the last
+        /// few runs, and the temporary copies of its settings files that stay when a program
+        /// is ended while saving them. Called as a render starts, by the one program that
+        /// oversees it; whatever cannot be removed is left for next time.
+        /// </summary>
+        public static void Tidy()
+        {
+            try
+            {
+                string logs = System.IO.Path.Combine(Path, "logs");
+
+                if (Directory.Exists(logs))
+                {
+                    // A log is named after the second its program started, "<seconds>.<kind>.log".
+                    // Programs started within a minute of each other belong to one run: the
+                    // parts of a render each keep logs of their own.
+                    var files = new DirectoryInfo(logs).GetFiles("*.log").OrderByDescending(started).ToList();
+                    int runs = 0;
+                    long? previous = null;
+
+                    foreach (FileInfo file in files)
+                    {
+                        long at = started(file);
+
+                        if (previous == null || previous.Value - at > 60) runs++;
+                        previous = at;
+
+                        if (runs > runs_of_logs_kept) remove(file);
+                    }
+                }
+
+                // Named like "_game.ini_<id>"; one being written right now is left alone.
+                foreach (FileInfo file in new DirectoryInfo(Path).GetFiles("_*.ini_*"))
+                {
+                    if (DateTime.UtcNow - file.LastWriteTimeUtc > TimeSpan.FromMinutes(10)) remove(file);
+                }
+            }
+            catch (Exception)
+            {
+                // Tidying is never worth failing over.
+            }
+        }
+
+        /// <summary>When the program that wrote a log started, in seconds.</summary>
+        private static long started(FileInfo log)
+        {
+            string name = log.Name;
+            int dot = name.IndexOf('.');
+
+            return dot > 0 && long.TryParse(name.Substring(0, dot), out long seconds)
+                ? seconds
+                : new DateTimeOffset(log.LastWriteTimeUtc).ToUnixTimeSeconds();
+        }
+
+        private static void remove(FileInfo file)
+        {
+            try
+            {
+                file.Delete();
+            }
+            catch (Exception)
+            {
+                // In use by another program that is running.
             }
         }
 
