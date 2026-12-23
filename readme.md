@@ -4,11 +4,44 @@ osu!lazer 리플레이를 영상으로 만들어 주는 윈도우 프로그램�
 
 osu!lazer의 게임 코드를 그대로 불러 쓰기 때문에, lazer 전용 모드와 판정까지 게임에서 보던 그대로 나옵니다.
 
+**[프로그램 내려받기](https://github.com/angealoi/osu-replay-renderer/releases/latest)** · [예시 영상 보기 (소리 포함, 35초)](https://github.com/angealoi/osu-replay-renderer/releases/download/v1.0.0/sample.mp4)
+
+![인트로 카드, 플레이, 결과 카드가 차례로 나오는 예시](docs/demo.webp)
+
+<sub>모션 블러 8배로 렌더링한 예시입니다. 곡: USAO - Knight Rider, 비트맵: Visionary (archie's Another). 곡과 비트맵의 권리는 각 제작자에게 있습니다.</sub>
+
+- [화면](#화면)
 - [사용법](#사용법)
 - [기능](#기능)
 - [자주 걸리는 점](#자주-걸리는-점)
 - [직접 빌드하기](#직접-빌드하기)
 - [출처와 라이선스](#출처와-라이선스)
+
+## 화면
+
+### 만들어지는 영상
+
+| 인트로 카드 | 결과 카드 |
+|---|---|
+| ![인트로 카드](docs/intro.jpg) | ![결과 카드](docs/result.jpg) |
+
+![플레이 중 화면](docs/play.jpg)
+
+온라인 순위표와 프로필 사진은 osu! API 정보를 넣었을 때 나옵니다. 위 예시는 넣지 않고 만든 것입니다.
+
+### 프로그램
+
+리플레이를 고르고 **렌더링 시작**을 누르면 됩니다.
+
+![리플레이 탭](docs/window-replays.png)
+
+해상도, 인코더, HUD, 소리 등을 정합니다.
+
+![설정 탭](docs/window-settings.png)
+
+HUD 조각과 플레이필드를 끌어서 옮기고 크기를 바꿉니다.
+
+![HUD 배치 편집 창](docs/hud-editor.jpg)
 
 ## 사용법
 
@@ -23,10 +56,12 @@ osu!lazer의 게임 코드를 그대로 불러 쓰기 때문에, lazer 전용 �
 
 ### 순서
 
-1. `osu-replay-renderer.exe`를 실행합니다.
+1. [Releases](https://github.com/angealoi/osu-replay-renderer/releases/latest)에서 `osu-replay-renderer.exe`를 받아 원하는 폴더에 두고 실행합니다. 설치는 필요 없습니다.
 2. **리플레이** 탭에서 리플레이를 고릅니다.
 3. **설정** 탭에서 해상도, 인코더, 화질, HUD 등을 정합니다.
 4. 렌더링을 시작합니다. 영상은 exe 옆의 `videos` 폴더에 생깁니다.
+
+서명이 없는 exe라서 처음 실행할 때 윈도우가 "PC 보호" 창을 띄울 수 있습니다. **추가 정보 → 실행**을 누르면 열립니다.
 
 설정은 exe 옆의 `data` 폴더에 저장됩니다. 프로그램을 지울 때는 exe와 이 두 폴더를 지웁니다. 실행할 때 풀린 임시 파일도 지우려면 `%TEMP%\.net\osu-replay-renderer` 폴더까지 지우면 됩니다.
 
@@ -104,15 +139,16 @@ dotnet publish osu-replay-renderer-gui -c Release -o dist
 | [ManagedBass](https://github.com/ManagedBass/ManagedBass) | 소리 라이브러리 BASS를 .NET에서 쓰게 해 주는 연결부 | MIT |
 | [BASS](https://www.un4seen.com/) | 소리 재생과 디코딩 | 독점 라이선스 |
 | [SoundTouch.Net](https://github.com/owoudenberg/soundtouch.net) | 속도 변경 모드의 소리 처리 | LGPL-2.1 |
+| [FFmpeg](https://ffmpeg.org/) 라이브러리 | osu!framework가 배경 영상을 재생할 때 쓰는 `avcodec` 등. 아래의 `ffmpeg.exe`와는 별개입니다. | LGPL-2.1 이상 |
 
 - **CC BY-NC 4.0**과 **BASS**는 비상업적 이용만 무료로 허용합니다. 이 프로그램으로 수익을 내려면 각각의 조건을 따로 확인해야 합니다.
-- `osu.Game`이 함께 끌어오는 그 밖의 라이브러리들은 각자의 라이선스를 따릅니다.
+- `osu.Game`이 함께 끌어오는 그 밖의 라이브러리들은 각자의 라이선스를 따릅니다. 전체 목록은 릴리즈의 `licenses.zip`에 있습니다.
 
 ### 따로 실행하는 프로그램
 
 | 프로젝트 | 쓰임 | 라이선스 |
 |---|---|---|
-| [FFmpeg](https://ffmpeg.org/) | 영상 인코딩, 곡 디코딩, 구간 이어 붙이기 | LGPL-2.1 이상. 빌드에 따라 GPL |
+| [FFmpeg](https://ffmpeg.org/) (`ffmpeg.exe`) | 영상 인코딩, 곡 디코딩, 구간 이어 붙이기 | LGPL-2.1 이상. 빌드에 따라 GPL |
 
 ### 참고한 것
 
