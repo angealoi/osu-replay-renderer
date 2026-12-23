@@ -34,8 +34,8 @@ namespace osu_replay_renderer_netcore.HUD
     {
         private const float s = 768f / 1080;
 
-        // The counter gives every millisecond 1.125 of its pixels; that came out too long here.
-        private const float width_per_millisecond = 0.7f * s;
+        // As the counter has it.
+        private const float width_per_millisecond = 1.125f * s;
         private const float bar_height = 6 * s;
         private const float row_height = 36 * s;
         private const float main_tick_width = 4 * s;
