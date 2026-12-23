@@ -46,6 +46,10 @@ namespace osu_replay_renderer_netcore.CustomHosts
         private bool skipping;
         private bool segmentDone;
         private bool finishing;
+
+        /// <summary>Whether this program has drawn all it was to draw.</summary>
+        public bool Finishing => finishing;
+
         private bool songBegun;
         private readonly Stopwatch skipTimer = new Stopwatch();
 
@@ -111,7 +115,7 @@ namespace osu_replay_renderer_netcore.CustomHosts
         {
             public Process Process;
             public long Start;
-            public string Video, Audio, Word;
+            public string Path, Video, Audio, Word, Answers;
             public long End;
             public long Progress;
             public long Frames = -1;
@@ -133,14 +137,14 @@ namespace osu_replay_renderer_netcore.CustomHosts
             int count = Parts;
 
             // Each takes a core for the game and some of another for the encoder and the driver.
-            if (count <= 0) count = Math.Clamp(Environment.ProcessorCount / 2 - 2, 1, 6);
+            if (count <= 0) count = Math.Clamp(Environment.ProcessorCount / 2 - 2, 1, RenderFiles.MOST_PARTS);
 
             string exe = Environment.ProcessPath;
             string final = Encoder.FinalOutputPath;
 
             for (int i = 1; i < count; i++)
             {
-                string path = Path.ChangeExtension(final, null) + $".part{i}" + Path.GetExtension(final);
+                string path = RenderFiles.Part(final, i);
 
                 var info = new ProcessStartInfo(exe)
                 {
@@ -148,6 +152,8 @@ namespace osu_replay_renderer_netcore.CustomHosts
                     CreateNoWindow = true,
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
+                    StandardOutputEncoding = System.Text.Encoding.UTF8,
+                    StandardErrorEncoding = System.Text.Encoding.UTF8,
                     RedirectStandardInput = true,
                 };
 
@@ -157,12 +163,15 @@ namespace osu_replay_renderer_netcore.CustomHosts
 
                 var part = new Part
                 {
-                    Video = new Record.ExternalFFmpegEncoder { FinalOutputPath = path }.OutputPath,
-                    Audio = path + ".f32",
-                    Word = path + ".segment",
+                    Path = path,
+                    Video = RenderFiles.Video(path),
+                    Audio = RenderFiles.PartAudio(path),
+                    Word = RenderFiles.Segment(path),
+                    Answers = RenderFiles.Answers(path),
                 };
 
                 remove(part.Word);
+                remove(part.Answers);
 
                 var process = new Process { StartInfo = info };
 
@@ -196,7 +205,7 @@ namespace osu_replay_renderer_netcore.CustomHosts
 
             while (parts.Count > Math.Max(count - 1, 0))
             {
-                tell(parts[^1], "none");
+                tell(parts[^1].Word, "none");
                 dismissed.Add(parts[^1]);
                 parts.RemoveAt(parts.Count - 1);
             }
@@ -222,7 +231,7 @@ namespace osu_replay_renderer_netcore.CustomHosts
                 {
                     parts[i - 1].Start = at;
                     parts[i - 1].End = end;
-                    tell(parts[i - 1], FormattableString.Invariant($"{at} {end}"));
+                    tell(parts[i - 1].Word, FormattableString.Invariant($"{at} {end}"));
                 }
 
                 at = end;
@@ -239,17 +248,36 @@ namespace osu_replay_renderer_netcore.CustomHosts
         /// other programs it starts (FFmpeg) are given the same input and read from it too,
         /// taking characters off the front of what was meant for the part.
         /// </summary>
-        private static void tell(Part part, string line)
+        private static void tell(string path, string words)
         {
-            try
+            // A program that looks through new files can be holding this one for a moment. Were
+            // it given up on, the part would wait for its word for good.
+            for (int tries = 1; ; tries++)
             {
-                File.WriteAllText(part.Word + ".tmp", line);
-                File.Move(part.Word + ".tmp", part.Word, true);
+                try
+                {
+                    File.WriteAllText(RenderFiles.Unfinished(path), words);
+                    File.Move(RenderFiles.Unfinished(path), path, true);
+                    return;
+                }
+                catch (Exception e) when (tries < 40 && (e is IOException || e is UnauthorizedAccessException))
+                {
+                    Thread.Sleep(50);
+                }
             }
-            catch (IOException)
-            {
-                // Found out when its stretch is asked for.
-            }
+        }
+
+        /// <summary>
+        /// Hand every part what the osu! website answered. Were each to ask for itself, one
+        /// that got no answer would leave the leaderboard out of its stretch alone.
+        /// </summary>
+        /// <param name="answers">The answers, or null when the website was not to be asked.</param>
+        public void ShareAnswers(Dictionary<string, string> answers)
+        {
+            if (IsPart || parts.Count == 0) return;
+
+            string words = Newtonsoft.Json.JsonConvert.SerializeObject(answers);
+            foreach (var part in parts) tell(part.Answers, words);
         }
 
         public const string SEGMENT_VARIABLE = "OSU_RR_SEGMENT";
@@ -288,10 +316,7 @@ namespace osu_replay_renderer_netcore.CustomHosts
                 {
                 }
 
-                remove(part.Video);
-                remove(part.Audio);
-                remove(part.Word);
-                remove(part.Word + ".tmp");
+                foreach (string file in RenderFiles.OfPart(part.Path)) remove(file);
             }
 
             parts.Clear();
@@ -409,13 +434,7 @@ namespace osu_replay_renderer_netcore.CustomHosts
         /// </summary>
         private void awaitSegment()
         {
-            string word = Encoder.FinalOutputPath + ".segment";
-
-            // The program that started this one is watched; this one ends with it.
-            while (!File.Exists(word)) Thread.Sleep(10);
-
-            string[] words = File.ReadAllText(word).Trim().Split(' ');
-            remove(word);
+            string[] words = hear(RenderFiles.Segment(Encoder.FinalOutputPath)).Trim().Split(' ');
 
             if (words.Length == 2 && long.TryParse(words[0], out long start) && long.TryParse(words[1], out long end) && start > 0 && end > start)
             {
@@ -428,6 +447,37 @@ namespace osu_replay_renderer_netcore.CustomHosts
             // Not needed after all: the video is short, or cannot be rendered in parts.
             AbortRecording();
             Environment.Exit(0);
+        }
+
+        /// <summary>
+        /// Wait for what the program that started this one learned from the osu! website. By
+        /// then it has also fetched the background, if that was missing.
+        /// </summary>
+        public Dictionary<string, string> AwaitAnswers()
+            => Newtonsoft.Json.JsonConvert.DeserializeObject<Dictionary<string, string>>(hear(RenderFiles.Answers(Encoder.FinalOutputPath)));
+
+        /// <summary>Wait for word from the program that started this one.</summary>
+        private static string hear(string path)
+        {
+            // The program that started this one is watched; this one ends with it.
+            while (true)
+            {
+                try
+                {
+                    if (File.Exists(path))
+                    {
+                        string words = File.ReadAllText(path);
+                        remove(path);
+                        return words;
+                    }
+                }
+                catch (IOException)
+                {
+                    // Held by something else for a moment.
+                }
+
+                Thread.Sleep(10);
+            }
         }
 
         /// <summary>End this program when the one that started it is gone.</summary>

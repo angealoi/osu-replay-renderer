@@ -29,6 +29,19 @@ namespace osu_replay_renderer_netcore.Online
         private readonly string clientSecret;
         private bool authorised;
 
+        /// <summary>What the website answered to each question so far; null where it has no such thing.</summary>
+        public Dictionary<string, string> Answers { get; } = new Dictionary<string, string>();
+
+        /// <summary>Whether <see cref="Answers"/> were given beforehand, and the website is not asked.</summary>
+        private readonly bool answered;
+
+        /// <summary>One that repeats what the website told another program, and fails where that one got no answer.</summary>
+        public OsuApi(Dictionary<string, string> answers)
+        {
+            Answers = answers;
+            answered = true;
+        }
+
         public OsuApi(string clientId, string clientSecret)
         {
             this.clientId = clientId;
@@ -79,17 +92,29 @@ namespace osu_replay_renderer_netcore.Online
 
         private T get<T>(string target) where T : class
         {
+            if (answered)
+            {
+                if (!Answers.TryGetValue(target, out string known)) throw new InvalidOperationException("osu! gave no answer.");
+                return known == null ? null : JsonConvert.DeserializeObject<T>(known);
+            }
+
             authorise();
 
             using HttpResponseMessage response = http.GetAsync(endpoint + target).GetAwaiter().GetResult();
 
             // Not on the website: an unsubmitted beatmap, a name nobody has.
-            if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                Answers[target] = null;
+                return null;
+            }
 
             if (!response.IsSuccessStatusCode)
                 throw new InvalidOperationException($"osu! answered {(int)response.StatusCode} to {target.Split('?')[0]}.");
 
-            return JsonConvert.DeserializeObject<T>(response.Content.ReadAsStringAsync().GetAwaiter().GetResult());
+            string body = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            Answers[target] = body;
+            return JsonConvert.DeserializeObject<T>(body);
         }
 
         /// <summary>The best scores set on a beatmap worldwide, best first. Empty when it has no leaderboard.</summary>

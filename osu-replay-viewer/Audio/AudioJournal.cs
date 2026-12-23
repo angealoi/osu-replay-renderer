@@ -22,6 +22,13 @@ namespace osu_replay_renderer_netcore.Audio
 
         public void SampleAt(double t, ISample sample, Func<AudioBuffer, AudioBuffer> process = null)
         {
+            AudioBuffer buff = BufferOf(sample);
+            if (buff != null) BufferAt(t, buff, process);
+        }
+
+        /// <summary>What a sample sounds like, or null when it is silent or cannot be read. Not to be changed: it is kept for the next time.</summary>
+        public AudioBuffer BufferOf(ISample sample)
+        {
             int recursionAllowed = 50;
             while (sample is DrawableSample sample2 && recursionAllowed > 0)
             {
@@ -29,24 +36,24 @@ namespace osu_replay_renderer_netcore.Audio
                 recursionAllowed--;
             }
 
-            if (sample is SampleVirtual) return;
+            if (sample is SampleVirtual) return null;
             if (recursionAllowed <= 0) throw new Exception($"Recursion exceed while getting SampleBass instance");
             if (!sample.IsSampleBass()) throw new Exception($"The given sample doesn't have SampleBass instance");
 
             var bass = sample.AsSampleBass();
             // A skin silences a sound by giving an empty file for it.
-            if (bass.SampleId == 0) return;
+            if (bass.SampleId == 0) return null;
 
             AudioBuffer buff;
             if (!CachedSampleBuffers.ContainsKey(bass.SampleId))
             {
                 buff = bass.AsAudioBuffer();
-                if (buff == null) { why("its data could not be read"); return; }
+                if (buff == null) { why("its data could not be read"); return null; }
 
                 CachedSampleBuffers.Add(bass.SampleId, buff);
             }
             else buff = CachedSampleBuffers[bass.SampleId];
-            BufferAt(t, buff, process);
+            return buff;
         }
 
         private readonly HashSet<string> said = new();

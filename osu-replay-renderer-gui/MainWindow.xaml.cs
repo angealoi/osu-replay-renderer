@@ -162,6 +162,7 @@ namespace OsuReplayRendererGui
             Closing += (_, _) =>
             {
                 renderer.Cancel();
+                if (rendering != null) removeLeftovers(rendering);
                 saveSettings();
             };
         }
@@ -470,6 +471,7 @@ namespace OsuReplayRendererGui
             try
             {
                 applyApiCredentials();
+                rendering = editHudLayout ? null : output;
                 finished = await renderer.RenderAsync(arguments);
             }
             catch (Exception ex)
@@ -487,7 +489,8 @@ namespace OsuReplayRendererGui
                 return;
             }
 
-            if (finished == null) removeLeftovers(output);
+            if (finished == null) await Task.Run(() => removeLeftovers(output));
+            rendering = null;
 
             if (finished != null)
             {
@@ -505,7 +508,8 @@ namespace OsuReplayRendererGui
                 RenderProgress.Value = 0;
                 setBusy(false, "렌더링에 실패했습니다.");
 
-                string detail = failure ?? string.Join(Environment.NewLine, recentLog.TakeLast(12));
+                string? reason = recentLog.LastOrDefault(l => l.StartsWith("@error ", StringComparison.Ordinal))?["@error ".Length..];
+                string detail = failure ?? reason ?? string.Join(Environment.NewLine, recentLog.TakeLast(12));
                 MessageBox.Show(this, "렌더링에 실패했습니다.\n\n" + detail, Title, MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
@@ -516,20 +520,33 @@ namespace OsuReplayRendererGui
         /// </summary>
         private static void removeLeftovers(string output)
         {
-            string video = Path.ChangeExtension(output, null) + ".video" + Path.GetExtension(output);
+            string[] left = osu_replay_renderer_netcore.CustomHosts.RenderFiles.Of(output).ToArray();
 
-            foreach (string file in new[] { video, output + ".wav" })
+            // The programs that were writing them take a moment to be gone.
+            for (int tries = 0; tries < 50; tries++)
+            {
+                left = left.Where(file => !removed(file)).ToArray();
+                if (left.Length == 0) return;
+
+                System.Threading.Thread.Sleep(100);
+            }
+
+            static bool removed(string file)
             {
                 try
                 {
                     File.Delete(file);
+                    return true;
                 }
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
                 {
-                    // Still held by a program that is shutting down; not worth bothering the user about.
+                    return false;
                 }
             }
         }
+
+        /// <summary>The video being made, while one is.</summary>
+        private string? rendering;
 
         private int motionBlur() => (MotionBlurBox.SelectedItem as Choice<int>)?.Value ?? 1;
 
@@ -763,6 +780,7 @@ namespace OsuReplayRendererGui
             settings.Preset = PresetBox.SelectedIndex;
             settings.MotionBlur = motionBlur();
             settings.OutputFolder = UserSettings.OutputFolderToKeep(OutputFolderBox.Text.Trim());
+            settings.OutputFolderChosen = settings.OutputFolder.Length > 0;
             settings.ApiClientId = ApiClientIdBox.Text.Trim();
             settings.SetApiClientSecret(ApiClientSecretBox.Password.Trim());
             if (SkinBox.SelectedItem is SkinChoice skin) settings.Skin = skin.Id;
@@ -984,6 +1002,12 @@ namespace OsuReplayRendererGui
         public string OutputFolder { get; set; } = defaultOutputFolder;
 
         /// <summary>
+        /// Whether the folder was chosen, and is to be kept whatever it is called. Settings of
+        /// earlier versions do not say.
+        /// </summary>
+        public bool OutputFolderChosen { get; set; }
+
+        /// <summary>
         /// What to write down for a folder: nothing when it is the one beside the program, so
         /// that it is worked out again wherever the program is next started from.
         /// </summary>
@@ -1068,7 +1092,8 @@ namespace OsuReplayRendererGui
                     var settings = JsonSerializer.Deserialize<UserSettings>(File.ReadAllText(path)) ?? new UserSettings();
 
                     // A folder that was never chosen, only defaulted to, follows the new default.
-                    if (string.IsNullOrWhiteSpace(settings.OutputFolder) || same(settings.OutputFolder, earlierOutputFolder) || leftBehind(settings.OutputFolder))
+                    if (string.IsNullOrWhiteSpace(settings.OutputFolder)
+                        || (!settings.OutputFolderChosen && (same(settings.OutputFolder, earlierOutputFolder) || leftBehind(settings.OutputFolder))))
                         settings.OutputFolder = defaultOutputFolder;
 
                     return settings;

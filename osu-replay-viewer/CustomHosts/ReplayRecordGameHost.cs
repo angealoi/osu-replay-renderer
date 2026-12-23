@@ -15,6 +15,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 
 namespace osu_replay_renderer_netcore.CustomHosts
 {
@@ -131,6 +132,48 @@ namespace osu_replay_renderer_netcore.CustomHosts
             }
         }
 
+        /// <summary>Sounds being repeated at the moment.</summary>
+        private readonly List<LoopingSound> loops = new List<LoopingSound>();
+
+        /// <summary>
+        /// Note that the game started a sound it repeats until told otherwise. One that begins
+        /// ahead of this program's stretch is noted too, since it may last into it.
+        /// </summary>
+        /// <returns>The sound, to be given to the methods below, or null when there is nothing to hear.</returns>
+        public LoopingSound LoopStarted(ISample sample)
+        {
+            if (!UsingEncoder || sample == null) return null;
+
+            AudioBuffer buffer = AudioJournal.BufferOf(sample);
+            if (buffer == null || buffer.Samples == 0) return null;
+
+            var loop = new LoopingSound(buffer, OutputTimeSeconds);
+            loops.Add(loop);
+            LoopContinues(loop, sample);
+            return loop;
+        }
+
+        /// <summary>Note how a repeated sound sounds at the moment.</summary>
+        public void LoopContinues(LoopingSound loop, ISample sample)
+            => loop.Follow(OutputTimeSeconds, sample.AggregateVolume.Value * EffectVolume, sample.AggregateFrequency.Value);
+
+        /// <summary>Note that a repeated sound was stopped, and put it into the output audio.</summary>
+        public void LoopEnded(LoopingSound loop)
+        {
+            if (loops.Remove(loop)) placeLoop(loop, true);
+        }
+
+        private void placeLoop(LoopingSound loop, bool stopped)
+        {
+            double now = OutputTimeSeconds;
+            double limit = endDrawn == long.MaxValue ? double.MaxValue : (double)endDrawn / FrameRate;
+            double from = Math.Max(loop.Start, audioOrigin);
+            double to = Math.Min(now, limit);
+
+            // What lies outside this program's stretch is placed by the others.
+            if (to > from) AudioJournal.BufferAt(from - audioOrigin, loop.Render(from, to, stopped && now <= limit));
+        }
+
         /// <summary>
         /// Put the beatmap's music into the output audio.
         /// </summary>
@@ -168,6 +211,10 @@ namespace osu_replay_renderer_netcore.CustomHosts
         /// <summary>Everything placed so far in one piece, not yet kept within what a file can hold.</summary>
         private AudioBuffer mixAudio(double atLeastSeconds)
         {
+            // Those still going where this program's stretch ends go on in the next one.
+            foreach (var loop in loops) placeLoop(loop, false);
+            loops.Clear();
+
             AudioBuffer buff = AudioBuffer.FromSeconds(new AudioFormat
             {
                 Channels = 2,
@@ -205,6 +252,24 @@ namespace osu_replay_renderer_netcore.CustomHosts
         protected override void SetupForRun()
         {
             base.SetupForRun();
+
+            // The parts of a video are programs that use the same folder.
+            CacheStorage = new SharedCacheStorage(CacheStorage.GetFullPath(string.Empty), this);
+
+            // In a released build the game shrugs off an error and carries on, which is right
+            // for someone playing. Here it would leave a hidden program that never ends.
+            if (!EditMode)
+            {
+                ExceptionThrown += e =>
+                {
+                    // The video is made: what goes wrong on the way out does it no harm.
+                    if (Finished) return true;
+
+                    Fail(e.Message, e);
+                    return false;
+                };
+            }
+
             if (!EditMode) MaximumDrawHz = MaximumUpdateHz = MaximumInactiveHz = 0;
             silenceSpeakers();
         }
@@ -483,16 +548,56 @@ namespace osu_replay_renderer_netcore.CustomHosts
             if (Encoder == null) return;
 
             string video = Encoder.OutputPath;
-            Encoder.Finish();
-            Encoder = null;
+            string list = RenderFiles.List(Encoder.FinalOutputPath);
 
             try
             {
-                File.Delete(video);
+                Encoder.Finish();
             }
-            catch (IOException)
+            catch (Exception e) when (e is IOException || e is InvalidOperationException)
             {
+                // FFmpeg is gone already, which may be what ended the recording.
             }
+
+            Encoder = null;
+
+            remove(video);
+            remove(list);
+            remove(AudioOutput);
+        }
+
+        private int failed;
+
+        /// <summary>
+        /// Give up on the recording: say why, remove what there is of it and end the program.
+        /// Does not return.
+        /// </summary>
+        public void Fail(string why, Exception exception = null)
+        {
+            // Another thread is already seeing to it, and the program ends with that.
+            if (Interlocked.Exchange(ref failed, 1) != 0) Thread.Sleep(Timeout.Infinite);
+
+            // Clearing up waits for other programs; it is not to become a wait without end itself.
+            new Thread(() =>
+            {
+                Thread.Sleep(20000);
+                Environment.Exit(5);
+            }) { IsBackground = true }.Start();
+
+            if (exception != null) Console.Error.WriteLine(exception);
+
+            try
+            {
+                AbortRecording();
+            }
+            catch (Exception e)
+            {
+                Console.Error.WriteLine("Clearing up failed: " + e.Message);
+            }
+
+            // Last, so that it is not lost among what FFmpeg says as it closes.
+            Console.WriteLine("@error " + why.ReplaceLineEndings(" "));
+            Environment.Exit(5);
         }
 
         /// <summary>
@@ -500,6 +605,8 @@ namespace osu_replay_renderer_netcore.CustomHosts
         /// </summary>
         public void FinishRecording()
         {
+            finishing = true;
+
             try
             {
                 finishRecording();
@@ -507,13 +614,8 @@ namespace osu_replay_renderer_netcore.CustomHosts
             catch (Exception e)
             {
                 // Whatever went wrong, nothing more is to be drawn into a video that is closed.
-                Console.Error.WriteLine("Finishing failed: " + e);
                 UsingEncoder = false;
-
-                // A part that cannot finish must not keep the program that started it waiting.
-                if (IsPart) Environment.Exit(4);
-
-                throw;
+                Fail("The video could not be finished: " + e.Message, e);
             }
         }
 
@@ -579,7 +681,7 @@ namespace osu_replay_renderer_netcore.CustomHosts
             if (others.Count > 0)
             {
                 // The stretches one after another, as they are, without encoding them again.
-                list = video + ".txt";
+                list = RenderFiles.List(final);
                 File.WriteAllLines(list, new[] { video }.Concat(others.Select(p => p.Video)).Select(p => "file '" + Path.GetFullPath(p).Replace("\\", "/").Replace("'", "'\\''") + "'"));
             }
 

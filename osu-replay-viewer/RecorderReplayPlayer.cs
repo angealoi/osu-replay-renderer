@@ -26,6 +26,38 @@ namespace osu_replay_renderer_netcore
         public RecorderReplayPlayer(Score score) : base(score)
         {
             GivenScore = score;
+
+            // Read now: the score is worked out afresh as the replay is played.
+            failed = score.ScoreInfo.Rank == ScoreRank.F;
+            lastFrameTime = score.Replay.Frames.LastOrDefault()?.Time;
+        }
+
+        /// <summary>Whether the play is on record as a failed one.</summary>
+        private readonly bool failed;
+
+        /// <summary>When the replay's last frame is: nothing the player did is known after it.</summary>
+        private readonly double? lastFrameTime;
+
+        /// <summary>Milliseconds from the first note to where a failed play ends, or null for one that was not failed.</summary>
+        public double? FailedAfter => failed && lastFrameTime != null && Beatmap.Value.Beatmap.HitObjects.Count > 0
+            ? Math.Max(0, lastFrameTime.Value - Beatmap.Value.Beatmap.HitObjects[0].StartTime)
+            : null;
+
+        /// <summary>
+        /// The game shows a box with a button here and plays on behind it. There is nobody to
+        /// press it: the video goes on to the results.
+        /// </summary>
+        protected override void PerformFail()
+        {
+            // Once whatever else was judged in this frame has been counted.
+            Schedule(() =>
+            {
+                if (!osu.Framework.Screens.ScreenExtensions.IsCurrentScreen(this)) return;
+
+                ScoreProcessor.FailScore(Score.ScoreInfo);
+                ValidForResume = false;
+                osu.Framework.Screens.ScreenExtensions.Push(this, CreateResults(Score.DeepClone().ScoreInfo));
+            });
         }
 
         protected override osu.Game.Screens.Ranking.ResultsScreen CreateResults(ScoreInfo score) => new RecorderResultsScreen(score);
@@ -285,6 +317,10 @@ namespace osu_replay_renderer_netcore
             base.Update();
 
             fitField();
+
+            // The health can come out a little differently from how it was when the play was made.
+            if (failed && lastFrameTime != null && !HealthProcessor.HasFailed && GameplayClockContainer.CurrentTime > lastFrameTime + 1000)
+                HealthProcessor.TriggerFailure();
 
             // Shift+Tab, which the editor uses, is also the game's key for hiding the HUD.
             if (editing && config.Get<osu.Game.Configuration.HUDVisibilityMode>(osu.Game.Configuration.OsuSetting.HUDVisibilityMode) != osu.Game.Configuration.HUDVisibilityMode.Always)

@@ -114,6 +114,20 @@ namespace osu_replay_renderer_netcore
                 TreeWalk.Visit(ScreenStack, sounds);
             }
 
+            for (int i = loops.Count - 1; i >= 0; i--)
+            {
+                var (sound, channel, loop) = loops[i];
+
+                if (sound.Looping && sound.Parent != null && sound.Sample != null && ReferenceEquals(active_channel.GetValue(sound), channel))
+                {
+                    recordHost.LoopContinues(loop, sound.Sample);
+                    continue;
+                }
+
+                recordHost.LoopEnded(loop);
+                loops.RemoveAt(i);
+            }
+
             foreach (var sound in sounds)
             {
                 object channel = active_channel.GetValue(sound);
@@ -121,9 +135,20 @@ namespace osu_replay_renderer_netcore
                 if (lastChannels.TryGetValue(sound, out object last) && ReferenceEquals(last, channel)) continue;
 
                 lastChannels.AddOrUpdate(sound, channel);
-                recordHost.SamplePlayed(sound.Sample);
+
+                if (!sound.Looping)
+                {
+                    recordHost.SamplePlayed(sound.Sample);
+                    continue;
+                }
+
+                var started = recordHost.LoopStarted(sound.Sample);
+                if (started != null) loops.Add((sound, channel, started));
             }
         }
+
+        /// <summary>Sounds the game is repeating, each with the playback it was started with.</summary>
+        private readonly List<(PoolableSkinnableSample sound, object channel, osu_replay_renderer_netcore.Audio.LoopingSound loop)> loops = new();
 
         private readonly List<PoolableSkinnableSample> sounds = new List<PoolableSkinnableSample>();
 
@@ -493,6 +518,9 @@ namespace osu_replay_renderer_netcore
             string path = Storage.GetStorageForDirectory("backgrounds").GetFullPath($"{beatmapSetId}.jpg");
             if (File.Exists(path) && new FileInfo(path).Length > 0) return path;
 
+            // The program that started this one has been through here already.
+            if (recordHost.IsPart) return null;
+
             Console.WriteLine("@stage Downloading background");
 
             try
@@ -759,6 +787,11 @@ namespace osu_replay_renderer_netcore
                             Console.Error.WriteLine("Please make sure the beatmap is imported in your osu!lazer installation");
                             score = null;
                         }
+                        catch (Exception e)
+                        {
+                            recordHost.Fail("The replay file could not be read; it may be damaged.", e);
+                            return;
+                        }
                     }
                     break;
                 default: throw new Exception($"Unknown type {ReplayViewType}");
@@ -793,7 +826,8 @@ namespace osu_replay_renderer_netcore
         /// given, how the beatmap's leaderboard stands. All of it is optional: whatever fails
         /// is reported and left out, and the video is made without it.
         /// </summary>
-        private void gatherOnlineData(Score score, BeatmapInfo beatmap)
+        /// <param name="api">What answers for the website, or null when it is not to be asked.</param>
+        private void gatherOnlineData(Score score, BeatmapInfo beatmap, Online.OsuApi api)
         {
             Online.OnlineContext.Player = null;
             Online.OnlineContext.Leaderboard = null;
@@ -801,8 +835,6 @@ namespace osu_replay_renderer_netcore
 
             APIUser player = score.ScoreInfo.User;
             int userId = player.OnlineID > 1 ? player.OnlineID : lazerUserId;
-
-            using Online.OsuApi api = Online.OsuApi.FromEnvironment();
 
             if (api != null)
             {
@@ -908,13 +940,21 @@ namespace osu_replay_renderer_netcore
                 if (beatmap == null && isInPlace(score.ScoreInfo.BeatmapInfo))
                     beatmap = score.ScoreInfo.BeatmapInfo;
 
+                // The website is asked once for the whole video, by the first program.
+                var answers = recordHost.IsPart ? recordHost.AwaitAnswers() : null;
+
                 if (restoreBackground(beatmap))
                 {
                     refreshDatabase();
                     beatmap = BeatmapManager.QueryBeatmap(b => b.ID == score.ScoreInfo.BeatmapInfo.ID);
                 }
 
-                gatherOnlineData(score, beatmap);
+                using (Online.OsuApi api = !recordHost.IsPart ? Online.OsuApi.FromEnvironment() : answers != null ? new Online.OsuApi(answers) : null)
+                {
+                    gatherOnlineData(score, beatmap, api);
+                    recordHost.ShareAnswers(api?.Answers);
+                }
+
                 working = BeatmapManager.GetWorkingBeatmap(beatmap, true);
 
                 // A beatmap that cannot be read comes back empty, and the player would leave
@@ -971,6 +1011,18 @@ namespace osu_replay_renderer_netcore
             RecorderReplayPlayerLoader loader = new RecorderReplayPlayerLoader(Player) { IntroSeconds = IntroSeconds };
             ScreenStack.Push(loader);
             ScreenStack.ScreenPushed += ScreenStack_ScreenPushed;
+
+            // The game leaves a play it cannot start, and with it the last screen there is.
+            ScreenStack.ScreenExited += (_, next) =>
+            {
+                if (next != null || HudEditMode || recordHost.Finishing) return;
+
+                string[] unknown = SelectedMods.Value.OfType<UnknownMod>().Select(m => m.OriginalAcronym).ToArray();
+
+                recordHost.Fail(unknown.Length > 0
+                    ? $"The play uses a mod this version does not know: {string.Join(", ", unknown)}."
+                    : "The game could not start this play: the beatmap may not work in its game mode.");
+            };
         }
 
         private void ScreenStack_ScreenPushed(IScreen lastScreen, IScreen newScreen)
@@ -983,7 +1035,8 @@ namespace osu_replay_renderer_netcore
                 var capturingHost = recordHost;
                 // Song length at the played speed, plus lead-in and the results screen.
                 double rate = osu.Game.Utils.ModUtils.CalculateRateWithMods(SelectedMods.Value);
-                double seconds = Beatmap.Value.BeatmapInfo.Length / 1000.0 / Math.Max(rate, 0.01) + 3 + ResultsScreenSeconds + (IntroSeconds > 0 ? IntroSeconds + 1.6 : 0);
+                double length = Math.Min(Beatmap.Value.BeatmapInfo.Length, Player.FailedAfter ?? double.MaxValue);
+                double seconds = length / 1000.0 / Math.Max(rate, 0.01) + 3 + ResultsScreenSeconds + (IntroSeconds > 0 ? IntroSeconds + 1.6 : 0);
                 capturingHost.ExpectedFrames = (long)(seconds * capturingHost.FrameRate);
 
                 capturingHost.StartCapture();
