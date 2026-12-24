@@ -6,7 +6,7 @@ osu!lazer의 게임 코드를 그대로 불러 쓰기 때문에, lazer 전용 �
 
 **[프로그램 내려받기](https://github.com/angealoi/osu-replay-renderer/releases/latest)** · [예시 영상 받기 (mp4, 소리 포함, 35초)](https://github.com/angealoi/osu-replay-renderer/raw/lazer-upgrade/docs/sample.mp4)
 
-![인트로 카드, 플레이, 결과 카드가 차례로 나오는 예시](docs/demo.webp)
+![인트로 카드, 플레이, 결과 카드가 차례로 나오는 예시](demo.webp)
 
 <sub>모션 블러 8배로 렌더링한 예시입니다. 곡: USAO - Knight Rider, 비트맵: Visionary (archie's Another). 곡, 비트맵, 배경 이미지의 권리는 각 제작자에게 있습니다.</sub>
 
@@ -23,9 +23,9 @@ osu!lazer의 게임 코드를 그대로 불러 쓰기 때문에, lazer 전용 �
 
 | 인트로 카드 | 결과 카드 |
 |---|---|
-| ![인트로 카드](docs/intro.jpg) | ![결과 카드](docs/result.jpg) |
+| ![인트로 카드](intro.jpg) | ![결과 카드](result.jpg) |
 
-![플레이 중 화면](docs/play.jpg)
+![플레이 중 화면](play.jpg)
 
 맵의 배경 이미지는 인트로와 결과에서 흐리게 깔리고 카드 위쪽에도 들어갑니다. 플레이 중에는 어둡게 깔리며, 어둡기는 설정에서 바꿉니다.
 
@@ -35,15 +35,15 @@ osu!lazer의 게임 코드를 그대로 불러 쓰기 때문에, lazer 전용 �
 
 리플레이를 고르고 **렌더링 시작**을 누르면 됩니다.
 
-![리플레이 탭](docs/window-replays.png)
+![리플레이 탭](window-replays.png)
 
 해상도, 인코더, HUD, 소리 등을 정합니다.
 
-![설정 탭](docs/window-settings.png)
+![설정 탭](window-settings.png)
 
 HUD 조각과 플레이필드를 끌어서 옮기고 크기를 바꿉니다.
 
-![HUD 배치 편집 창](docs/hud-editor.jpg)
+![HUD 배치 편집 창](hud-editor.jpg)
 
 ## 사용법
 
@@ -97,10 +97,10 @@ HUD 조각과 플레이필드를 끌어서 옮기고 크기를 바꿉니다.
 [.NET 10 SDK](https://dotnet.microsoft.com/download)가 필요합니다.
 
 ```powershell
-dotnet publish osu-replay-renderer-gui -c Release -o dist
+dotnet publish osu-replay-renderer-gui -c Release -o osu-replay-renderer-gui\bin\dist
 ```
 
-`dist\osu-replay-renderer.exe`가 만들어집니다.
+`osu-replay-renderer-gui\bin\dist\osu-replay-renderer.exe`가 만들어집니다.
 
 | 폴더 | 역할 |
 |---|---|
@@ -113,9 +113,9 @@ dotnet publish osu-replay-renderer-gui -c Release -o dist
 
 ### 이 프로젝트의 라이선스
 
-**[GNU GPL-3.0](LICENSE)** 입니다. 고쳐서 배포할 때는 소스를 같은 라이선스로 공개해야 합니다. 저작권 표시는 [NOTICE.md](NOTICE.md)에 있습니다.
+**[GNU GPL-3.0](LICENSE.md)** 입니다. 고쳐서 배포할 때는 소스를 같은 라이선스로 공개해야 합니다. 저작권 표시와 전문은 [LICENSE.md](LICENSE.md)에 있습니다.
 
-이 프로젝트는 [nahkd123/osu-replay-viewer](https://github.com/nahkd123/osu-replay-viewer)(MIT, Copyright (c) 2021 nahkd)를 최신 osu!lazer에 맞게 옮기고 기능을 더한 것입니다. 저장소 기록이 원작에서 그대로 이어져 있고, 원작의 라이선스와 저작권 표시는 [LICENSE-osu-replay-viewer.txt](LICENSE-osu-replay-viewer.txt)에 남겨 두었습니다.
+이 프로젝트는 [nahkd123/osu-replay-viewer](https://github.com/nahkd123/osu-replay-viewer)(MIT, Copyright (c) 2021 nahkd)를 최신 osu!lazer에 맞게 옮기고 기능을 더한 것입니다. 저장소 기록이 원작에서 그대로 이어져 있고, 원작의 라이선스와 저작권 표시는 [같은 파일](LICENSE.md#osu-replay-viewer)에 남겨 두었습니다.
 
 ### 쓰는 방식에 따른 구분
 
