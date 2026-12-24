@@ -189,7 +189,7 @@ namespace osu_replay_renderer_netcore.HUD
                     X = -PADDING,
                     Scale = new Vector2(0.55f),
                     ExpansionMode = ExpansionMode.AlwaysExpanded,
-                    Current = new Bindable<IReadOnlyList<Mod>>(mods)
+                    Current = new Bindable<IReadOnlyList<Mod>>(Stable.StablePlay.Shown(mods))
                 }, 280, true)
             }
             };

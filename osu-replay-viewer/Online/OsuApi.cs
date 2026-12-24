@@ -118,8 +118,9 @@ namespace osu_replay_renderer_netcore.Online
         }
 
         /// <summary>The best scores set on a beatmap worldwide, best first. Empty when it has no leaderboard.</summary>
-        public List<SoloScoreInfo> GetScores(int beatmapId, string rulesetShortName, int limit = 50)
-            => get<APIScoresCollection>($"beatmaps/{beatmapId}/scores?type=global&mode={Uri.EscapeDataString(rulesetShortName)}&limit={limit}")?.Scores
+        /// <param name="stableOnly">Only those made in osu!stable, in the order of the scores they had there.</param>
+        public List<SoloScoreInfo> GetScores(int beatmapId, string rulesetShortName, bool stableOnly = false, int limit = 50)
+            => get<APIScoresCollection>($"beatmaps/{beatmapId}/scores?type=global&mode={Uri.EscapeDataString(rulesetShortName)}&limit={limit}{(stableOnly ? "&legacy_only=1" : "")}")?.Scores
                ?? new List<SoloScoreInfo>();
 
         /// <summary>A user by name, or null when nobody has it.</summary>

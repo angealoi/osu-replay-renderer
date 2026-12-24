@@ -22,7 +22,7 @@ namespace osu_replay_renderer_netcore.Online
             if (own < 0 && score.LegacyOnlineID > 0)
                 own = scores.FindIndex(s => s.LegacyScoreId == (ulong)score.LegacyOnlineID);
             if (own < 0 && player != null)
-                own = scores.FindIndex(s => s.UserID == player.OnlineID && s.TotalScore == score.TotalScore);
+                own = scores.FindIndex(s => s.UserID == player.OnlineID && s.TotalScore == Stable.StablePlay.ScoreOf(score));
 
             // Its replay has no number when it was saved before the score was sent, and its score
             // is worked out differently there and here. When it was made and its combo tell it.

@@ -81,6 +81,7 @@ namespace osu_replay_renderer_netcore
             OptionDescription noHitErrorBar;
             OptionDescription noScorePanel;
             OptionDescription noCardSounds;
+            OptionDescription noStableStyle;
             OptionDescription leaderboardByPp;
             OptionDescription musicVolume;
             OptionDescription hitSoundVolume;
@@ -303,6 +304,12 @@ namespace osu_replay_renderer_netcore
                         Name = "No Score Panel",
                         Description = "Leave out the progress bar, score, accuracy and rank at the top of the screen",
                         DoubleDashes = new[] { "no-score-panel" }
+                    },
+                    noStableStyle = new()
+                    {
+                        Name = "No Stable Style",
+                        Description = "Show a play made in osu!stable as osu!lazer does: with lazer's score, on lazer's leaderboard and with the Classic mod",
+                        DoubleDashes = new[] { "no-stable-style" }
                     },
                     hudEdit = new()
                     {
@@ -529,6 +536,7 @@ namespace osu_replay_renderer_netcore
                 game.ShowHitErrorBar = !noHitErrorBar.Triggered;
                 game.ShowScorePanel = !noScorePanel.Triggered;
                 game.CardSounds = !noCardSounds.Triggered;
+                osu_replay_renderer_netcore.Stable.StablePlay.Enabled = !noStableStyle.Triggered;
                 osu_replay_renderer_netcore.Online.OnlineContext.ByPerformance = leaderboardByPp.Triggered;
 
                 FFmpegProgram.Executable = FFmpegProgram.Find(ffmpegPath.Triggered ? ffmpegPath[0] : null);

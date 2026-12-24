@@ -82,6 +82,9 @@ namespace osu_replay_renderer_netcore
 
             var game = Game as OsuGameRecorder;
 
+            if (Stable.StablePlay.Active)
+                Stable.StablePlay.Counter = new Stable.StableScoreCounter(ScoreProcessor, Beatmap.Value, GameplayState.Beatmap, GameplayState.Ruleset, GameplayState.Mods, Score, Stable.StablePlay.Recorded);
+
             // Part of the HUD, so they show and hide with it. By default they stand one above the
             // other in the left margin, above the game's own combo counter and progress bar.
             var pieces = new List<HUD.HudLayoutEditor.Piece>();
@@ -282,6 +285,16 @@ namespace osu_replay_renderer_netcore
         protected override void UpdateAfterChildren()
         {
             base.UpdateAfterChildren();
+
+            if (Stable.StablePlay.Counter is Stable.StableScoreCounter stable)
+            {
+                double songTime = DrawableRuleset.FrameStableClock.CurrentTime;
+
+                stable.Advance(songTime);
+
+                if (stable.Spinners != null)
+                    Stable.StableSpinnerDisplay.Apply(DrawableRuleset.Playfield, stable.Spinners, songTime);
+            }
 
             if (hidden.Count == 0) return;
 

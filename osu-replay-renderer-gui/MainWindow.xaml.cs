@@ -473,6 +473,7 @@ namespace OsuReplayRendererGui
             if (!game.KeyHistory) arguments.Add("--no-key-history");
             if (!game.HitErrorBar) arguments.Add("--no-hit-error-bar");
             if (!game.ScorePanel) arguments.Add("--no-score-panel");
+            if (!game.StableStyle) arguments.Add("--no-stable-style");
             if (!game.CardSounds) arguments.Add("--no-card-sounds");
             if (game.LeaderboardByPp) arguments.Add("--leaderboard-by-pp");
             renderer.Environment_["OSU_RR_PARTS"] = game.Parts ? "0" : "1";
@@ -718,6 +719,7 @@ namespace OsuReplayRendererGui
             KeyHistoryCheck.IsChecked = game.KeyHistory;
             HitErrorBarCheck.IsChecked = game.HitErrorBar;
             ScorePanelCheck.IsChecked = game.ScorePanel;
+            StableStyleCheck.IsChecked = game.StableStyle;
             FadeOnLowHealthCheck.IsChecked = game.FadeOnLowHealth;
             LightenDuringBreaksCheck.IsChecked = game.LightenDuringBreaks;
         }
@@ -747,6 +749,7 @@ namespace OsuReplayRendererGui
             KeyHistory = KeyHistoryCheck.IsChecked == true,
             HitErrorBar = HitErrorBarCheck.IsChecked == true,
             ScorePanel = ScorePanelCheck.IsChecked == true,
+            StableStyle = StableStyleCheck.IsChecked == true,
             CardSounds = CardSoundsCheck.IsChecked == true,
             Parts = PartsCheck.IsChecked == true,
             FadeOnLowHealth = FadeOnLowHealthCheck.IsChecked == true,
@@ -1047,6 +1050,9 @@ namespace OsuReplayRendererGui
         public bool KeyHistory { get; set; } = true;
         public bool HitErrorBar { get; set; } = true;
         public bool ScorePanel { get; set; } = true;
+
+        /// <summary>Show plays made in osu!stable with its score and leaderboard.</summary>
+        public bool StableStyle { get; set; } = true;
         // Saved under the name it had when only the results card had a sound.
         [System.Text.Json.Serialization.JsonPropertyName("ResultsSound")]
         public bool CardSounds { get; set; } = true;

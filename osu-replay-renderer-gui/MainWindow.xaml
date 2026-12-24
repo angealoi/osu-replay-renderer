@@ -258,6 +258,7 @@
                                     <CheckBox x:Name="KeyHistoryCheck" Content="키 입력 기록 (누른 길이가 타일로 흐름)" />
                                     <CheckBox x:Name="HitErrorBarCheck" Content="히트 에러 바 (콤보 · UR · PP)" />
                                     <CheckBox x:Name="ScorePanelCheck" Content="점수 패널 (진행 바 · 점수 · 정확도 · 랭크)" />
+                                    <CheckBox x:Name="StableStyleCheck" Content="stable 플레이는 stable 점수 · 순위표로" ToolTip="osu!stable에서 플레이한 리플레이를 stable의 점수와 stable 순위표로 보여 주고, Classic 모드 표시를 뺍니다. 스탠다드 모드에만 적용됩니다." />
                                     <TextBlock Style="{StaticResource Label}" Text="추가 HUD 조각의 위치" />
                                     <StackPanel Orientation="Horizontal">
                                         <Button Content="배치 편집..." Padding="12,6" Click="EditHudLayout_Click" />

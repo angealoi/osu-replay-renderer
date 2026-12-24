@@ -142,7 +142,7 @@ namespace osu_replay_renderer_netcore.HUD
         private Drawable rankFlash;
 
         private void countScore(double at, double duration, Easing easing) =>
-            reveal.StartCount(scoreText, score.TotalScore, v => Math.Floor(v).ToString("N0"), Math.Max(0, at), duration, easing);
+            reveal.StartCount(scoreText, Stable.StablePlay.ScoreOf(score), v => Math.Floor(v).ToString("N0"), Math.Max(0, at), duration, easing);
 
         /// <summary>The rank comes down onto its place, to be there at the given time, and lights up as it hits.</summary>
         private void landRank(double at)
@@ -374,7 +374,7 @@ namespace osu_replay_renderer_netcore.HUD
             bool onBoard = own >= 0;
             int standing = onBoard ? own
                 : OnlineContext.ByPerformance ? scores.Count(s => (s.PP ?? 0) > (ownPerformance ?? 0))
-                : scores.Count(s => s.TotalScore > score.TotalScore);
+                : scores.Count(s => s.TotalScore > Stable.StablePlay.ScoreOf(score));
 
             string placement = onBoard ? $"THIS PLAY  #{standing + 1}"
                 : standing < scores.Count ? $"THIS PLAY WOULD BE  #{standing + 1}"

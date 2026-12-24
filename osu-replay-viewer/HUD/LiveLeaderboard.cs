@@ -174,7 +174,7 @@ namespace osu_replay_renderer_netcore.HUD
 
                 try
                 {
-                    mods = entry.Mods.Select(m => m.ToMod(ruleset)).ToArray();
+                    mods = Stable.StablePlay.Shown(entry.Mods.Select(m => m.ToMod(ruleset))).ToArray();
                 }
                 catch
                 {
@@ -194,7 +194,7 @@ namespace osu_replay_renderer_netcore.HUD
 
             var player = Online.OnlineContext.Player ?? ownInfo.User;
 
-            AddInternal(own = new Row(this, player, gameplayState.Mods.ToArray()));
+            AddInternal(own = new Row(this, player, Stable.StablePlay.Shown(gameplayState.Mods).ToArray()));
             own.LoadAvatar();
         }
 
@@ -252,7 +252,7 @@ namespace osu_replay_renderer_netcore.HUD
         {
             base.Update();
 
-            long total = scoreProcessor.TotalScore.Value;
+            long total = Stable.StablePlay.Counter?.Total.Value ?? scoreProcessor.TotalScore.Value;
 
             own.Set(gameplayState.Score.ScoreInfo.User?.Username ?? "?", livePerformance, total, scoreProcessor.HighestCombo.Value, misses, scoreProcessor.Accuracy.Value, scoreProcessor.Rank.Value);
 

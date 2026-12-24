@@ -865,8 +865,20 @@ namespace osu_replay_renderer_netcore
 
                     if (beatmapId > 0)
                     {
-                        Online.OnlineContext.Leaderboard = api.GetScores(beatmapId, ruleset);
-                        Console.WriteLine($"Leaderboard: {Online.OnlineContext.Leaderboard.Count} scores.");
+                        bool stable = Stable.StablePlay.Active;
+                        var scores = api.GetScores(beatmapId, ruleset, stable);
+
+                        if (stable)
+                        {
+                            // Each goes by the score it had in stable from here on.
+                            foreach (var entry in scores)
+                                entry.TotalScore = entry.LegacyTotalScore ?? entry.TotalScore;
+
+                            scores = scores.OrderByDescending(s => s.TotalScore).ToList();
+                        }
+
+                        Online.OnlineContext.Leaderboard = scores;
+                        Console.WriteLine($"Leaderboard: {scores.Count} scores{(stable ? ", of those made in osu!stable" : "")}.");
                     }
                     else
                         Console.WriteLine("Leaderboard: the beatmap is not on the osu! website.");
@@ -917,6 +929,8 @@ namespace osu_replay_renderer_netcore
             
 
             Console.WriteLine("@stage Loading");
+
+            Stable.StablePlay.Begin(score.ScoreInfo, ReplayViewType is "file" or "lazer" ? ReplayFileLocation : null);
 
             // Apply some stuffs
             config.SetValue(FrameworkSetting.ConfineMouseMode, ConfineMouseMode.Never);

@@ -160,7 +160,7 @@ dotnet publish osu-replay-renderer-gui -c Release -o osu-replay-renderer-gui\bin
 
 | 프로젝트 | 참고한 것 | 라이선스 |
 |---|---|---|
-| [Wieku/danser-go](https://github.com/Wieku/danser-go) | 모션 블러에서 프레임을 가우시안 가중치로 섞는 방법과 그 폭, 그래픽 카드에서 YUV로 바꾸는 구조, 런처 형태의 GUI | GPL-3.0 |
+| [Wieku/danser-go](https://github.com/Wieku/danser-go) | 모션 블러에서 프레임을 가우시안 가중치로 섞는 방법과 그 폭, 그래픽 카드에서 YUV로 바꾸는 구조, 런처 형태의 GUI, stable 리플레이의 스피너 점수를 리플레이 프레임에서 계산하는 방식(원판의 가속, 분당 477회전 제한, 반 바퀴 단위 점수) | GPL-3.0 |
 
 **HUD**
 

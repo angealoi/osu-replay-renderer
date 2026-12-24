@@ -163,12 +163,16 @@ namespace osu_replay_renderer_netcore.HUD
         {
             base.LoadComplete();
 
-            modDisplay.Current.Value = mods.Value;
+            modDisplay.Current.Value = Stable.StablePlay.Shown(mods.Value);
 
             // The score rolls to its new value, as the game's own does. Another hit on the way
             // there sends it on from where it is.
-            var shownScore = new RollingNumber(scoreText, host, v => Math.Floor(v).ToString("000,000"));
-            scoreProcessor.TotalScore.BindValueChanged(score => shownScore.RollTo(score.NewValue, score_roll), true);
+            // No zeros in front: the score grows a place at a time.
+            var stable = Stable.StablePlay.Counter;
+            var shownScore = new RollingNumber(scoreText, host, v => Math.Floor(v).ToString("#,0"));
+
+            total = stable?.Total.GetBoundCopy() ?? scoreProcessor.TotalScore.GetBoundCopy();
+            total.BindValueChanged(score => shownScore.RollTo(score.NewValue, score_roll), true);
             scoreProcessor.Accuracy.BindValueChanged(accuracy => accuracyText.Text = Percent(accuracy.NewValue), true);
             scoreProcessor.Rank.BindValueChanged(rank =>
             {
@@ -176,6 +180,8 @@ namespace osu_replay_renderer_netcore.HUD
                 rankText.Colour = OsuColour.ForRank(rank.NewValue);
             }, true);
         }
+
+        private IBindable<long> total;
 
         /// <summary>How long the score takes to its new value after a hit, in milliseconds.</summary>
         private const double score_roll = 700;
