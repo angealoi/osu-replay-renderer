@@ -113,7 +113,7 @@ dotnet publish osu-replay-renderer-gui -c Release -o osu-replay-renderer-gui\bin
 
 ### 이 프로젝트의 라이선스
 
-**[GNU GPL-3.0](LICENSE.md)** 입니다. 고쳐서 배포할 때는 소스를 같은 라이선스로 공개해야 합니다. 저작권 표시와 전문은 [LICENSE.md](LICENSE.md)에 있습니다.
+**[GNU GPL-3.0](../LICENSE)** 입니다. 고쳐서 배포할 때는 소스를 같은 라이선스로 공개해야 합니다. 저작권 표시는 [docs/LICENSE.md](LICENSE.md)에 있습니다.
 
 이 프로젝트는 [nahkd123/osu-replay-viewer](https://github.com/nahkd123/osu-replay-viewer)(MIT, Copyright (c) 2021 nahkd)를 최신 osu!lazer에 맞게 옮기고 기능을 더한 것입니다. 저장소 기록이 원작에서 그대로 이어져 있고, 원작의 라이선스와 저작권 표시는 [같은 파일](LICENSE.md#osu-replay-viewer)에 남겨 두었습니다.
 
