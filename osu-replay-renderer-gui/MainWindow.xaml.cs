@@ -81,14 +81,13 @@ namespace OsuReplayRendererGui
 
             QualityBox.ItemsSource = new[]
             {
+                new Choice<string>("가장 작은 파일 (1 Mbps, AV1 권장)", "1M"),
+                new Choice<string>("더 작은 파일 (1.5 Mbps)", "1500k"),
+                new Choice<string>("작은 파일 (2 Mbps)", "2M"),
+                new Choice<string>("낮음 (5 Mbps)", "5M"),
                 new Choice<string>("보통 (12 Mbps)", "12M"),
                 new Choice<string>("높음 (24 Mbps)", "24M"),
-                new Choice<string>("매우 높음 (50 Mbps)", "50M"),
-                // Added after the others so that a choice saved by its place stays the same.
-                new Choice<string>("낮음 (5 Mbps)", "5M"),
-                new Choice<string>("작은 파일 (2 Mbps)", "2M"),
-                new Choice<string>("더 작은 파일 (1.5 Mbps)", "1500k"),
-                new Choice<string>("가장 작은 파일 (1 Mbps, AV1 권장)", "1M")
+                new Choice<string>("매우 높음 (50 Mbps)", "50M")
             };
 
             // How many frames are drawn, and blended, for each frame of the video.
@@ -114,7 +113,7 @@ namespace OsuReplayRendererGui
             ResolutionBox.SelectedIndex = clamp(settings.Resolution, ResolutionBox);
             FpsBox.SelectedIndex = clamp(settings.Fps, FpsBox);
             EncoderBox.SelectedIndex = clamp(settings.Encoder, EncoderBox);
-            QualityBox.SelectedIndex = clamp(settings.Quality, QualityBox);
+            QualityBox.SelectedItem = QualityBox.Items.Cast<Choice<string>>().First(c => c.Value == savedQualities[Math.Clamp(settings.Quality, 0, savedQualities.Length - 1)]);
             PresetBox.SelectedIndex = clamp(settings.Preset, PresetBox);
             RulesetBox.SelectedIndex = 0;
             OutputFolderBox.Text = settings.OutputFolder;
@@ -167,6 +166,12 @@ namespace OsuReplayRendererGui
                 saveSettings();
             };
         }
+
+        /// <summary>
+        /// What each number the quality is saved as stands for. New ones go at the end,
+        /// wherever they are in the list on screen.
+        /// </summary>
+        private static readonly string[] savedQualities = { "12M", "24M", "50M", "5M", "2M", "1500k", "1M" };
 
         private static int clamp(int index, ComboBox box) => Math.Clamp(index, 0, box.Items.Count - 1);
 
@@ -835,7 +840,7 @@ namespace OsuReplayRendererGui
             settings.Resolution = ResolutionBox.SelectedIndex;
             settings.Fps = FpsBox.SelectedIndex;
             settings.Encoder = EncoderBox.SelectedIndex;
-            settings.Quality = QualityBox.SelectedIndex;
+            settings.Quality = Array.IndexOf(savedQualities, ((Choice<string>)QualityBox.SelectedItem).Value);
             settings.Preset = PresetBox.SelectedIndex;
             settings.MotionBlur = motionBlur();
             settings.OutputFolder = UserSettings.OutputFolderToKeep(OutputFolderBox.Text.Trim());
