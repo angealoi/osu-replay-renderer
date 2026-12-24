@@ -203,6 +203,10 @@
                                         <Button Grid.Column="1" Content="연결 확인" Margin="6,0,0,0" Padding="10,6" Click="TestApi_Click" />
                                     </Grid>
                                     <TextBlock x:Name="ApiStatusText" Margin="0,4,0,0" FontSize="12" Opacity="0.7" TextWrapping="Wrap" Visibility="Collapsed" />
+
+                                    <TextBlock Style="{StaticResource Label}" Text="계정 정보가 없는 리플레이의 프로필" />
+                                    <TextBox x:Name="OfflineProfileBox" VerticalContentAlignment="Center" Padding="4,5" ToolTip="로그인하지 않았거나 오프라인 클라이언트에서 한 플레이에는 계정 정보가 없습니다. 여기 적은 osu! 계정의 프로필 사진과 국기를 그런 플레이에 씁니다. 이름은 리플레이에 적힌 그대로 나옵니다." />
+                                    <TextBlock Margin="0,4,0,0" FontSize="12" Opacity="0.7" TextWrapping="Wrap" Text="osu! 계정 이름 또는 번호. 비워 두면 기본 그림. 이름은 API가 있어야 찾습니다." />
                                 </StackPanel>
                             </Border>
                         </StackPanel>

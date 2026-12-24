@@ -16,6 +16,10 @@ namespace osu_replay_renderer_netcore.Online
         /// <returns>Where in the list the play is, or -1 when it is not on it.</returns>
         public static int Find(List<SoloScoreInfo> scores, ScoreInfo score, APIUser player)
         {
+            // An account that was only chosen for the play did not make it.
+            if (OnlineContext.PlayerAssigned)
+                player = null;
+
             int own = scores.FindIndex(s => score.OnlineID > 0 && s.ID == (ulong)score.OnlineID);
 
             // One made in osu!stable goes by the number it was given there.

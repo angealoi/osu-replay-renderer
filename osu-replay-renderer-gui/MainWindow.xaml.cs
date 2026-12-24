@@ -119,6 +119,7 @@ namespace OsuReplayRendererGui
             OutputFolderBox.Text = settings.OutputFolder;
             ApiClientIdBox.Text = settings.ApiClientId ?? "";
             ApiClientSecretBox.Password = settings.GetApiClientSecret();
+            OfflineProfileBox.Text = settings.OfflineProfile ?? "";
 
             LeaderboardSortBox.ItemsSource = new[] { "점수 순", "PP 순" };
 
@@ -476,6 +477,7 @@ namespace OsuReplayRendererGui
             if (!game.StableStyle) arguments.Add("--no-stable-style");
             if (!game.CardSounds) arguments.Add("--no-card-sounds");
             if (game.LeaderboardByPp) arguments.Add("--leaderboard-by-pp");
+            if (OfflineProfileBox.Text.Trim() is { Length: > 0 } profile) arguments.AddRange(new[] { "--offline-profile", profile });
             renderer.Environment_["OSU_RR_PARTS"] = game.Parts ? "0" : "1";
             // A preset chosen here is not to be swapped for a faster one.
             renderer.Environment_["OSU_RR_KEEP_PRESET"] = PresetBox.SelectedIndex > 0 ? "1" : "0";
@@ -850,6 +852,7 @@ namespace OsuReplayRendererGui
             settings.OutputFolderChosen = settings.OutputFolder.Length > 0;
             settings.ApiClientId = ApiClientIdBox.Text.Trim();
             settings.SetApiClientSecret(ApiClientSecretBox.Password.Trim());
+            settings.OfflineProfile = OfflineProfileBox.Text.Trim();
             if (SkinBox.SelectedItem is SkinChoice skin) settings.Skin = skin.Id;
             settings.Game = readGameSettings();
             settings.Save();
@@ -1128,6 +1131,9 @@ namespace OsuReplayRendererGui
 
         /// <summary>The osu! API application the leaderboard is fetched with.</summary>
         public string? ApiClientId { get; set; }
+
+        /// <summary>The osu! account, by name or number, whose picture goes with plays that name no account.</summary>
+        public string? OfflineProfile { get; set; }
 
         /// <summary>Its secret, encrypted so that only this Windows account can read it back.</summary>
         public string? ApiClientSecretProtected { get; set; }

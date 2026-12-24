@@ -829,6 +829,12 @@ namespace osu_replay_renderer_netcore
         private int lazerUserId;
 
         /// <summary>
+        /// The osu! account, by name or number, whose picture and flag go with plays that name no
+        /// account: ones made signed out or in a client that is not connected. Null for none.
+        /// </summary>
+        public string OfflineProfile { get; set; }
+
+        /// <summary>
         /// Find out who the player is on the osu! website and, when an API application was
         /// given, how the beatmap's leaderboard stands. All of it is optional: whatever fails
         /// is reported and left out, and the video is made without it.
@@ -837,16 +843,17 @@ namespace osu_replay_renderer_netcore
         private void gatherOnlineData(Score score, BeatmapInfo beatmap, Online.OsuApi api)
         {
             Online.OnlineContext.Player = null;
+            Online.OnlineContext.PlayerAssigned = false;
             Online.OnlineContext.Leaderboard = null;
             Online.OnlineContext.Status = beatmap.Status == BeatmapOnlineStatus.None || beatmap.Status == BeatmapOnlineStatus.LocallyModified ? null : beatmap.Status;
 
             APIUser player = score.ScoreInfo.User;
             int userId = player.OnlineID > 1 ? player.OnlineID : lazerUserId;
+            string ruleset = score.ScoreInfo.Ruleset.ShortName;
 
             if (api != null)
             {
                 Console.WriteLine("@stage Fetching online data");
-                string ruleset = score.ScoreInfo.Ruleset.ShortName;
 
                 try
                 {
@@ -883,15 +890,16 @@ namespace osu_replay_renderer_netcore
                     else
                         Console.WriteLine("Leaderboard: the beatmap is not on the osu! website.");
 
-                    // A play made while signed out is kept under the name "Guest", which is nobody:
-                    // the website has an account of that name, and it is not this player's.
-                    bool guest = userId <= 1 && string.Equals(player.Username, "Guest", StringComparison.OrdinalIgnoreCase);
+                    // Who made a play is told by a number only: the account's, which the replay holds when
+                    // it was made signed in, or the one the website gave the play itself. The name in a
+                    // replay is whatever was typed in, and the website may well have someone else of it.
+                    var board = Online.OnlineContext.Leaderboard;
+                    long onlineId = score.ScoreInfo.OnlineID, legacyId = score.ScoreInfo.LegacyOnlineID;
 
-                    // The leaderboard already describes the player when this play is on it.
-                    APIUser known = guest ? null : Online.OnlineContext.Leaderboard?.Select(s => s.User)
-                                          .FirstOrDefault(u => u != null && (userId > 1 ? u.OnlineID == userId : string.Equals(u.Username, player.Username, StringComparison.OrdinalIgnoreCase)));
-
-                    known ??= userId > 1 || guest ? null : api.LookupUser(player.Username, ruleset);
+                    // The leaderboard already describes the player when the play, or another of theirs, is on it.
+                    APIUser known = userId > 1
+                        ? board?.Select(s => s.User).FirstOrDefault(u => u != null && u.OnlineID == userId)
+                        : board?.FirstOrDefault(s => (onlineId > 0 && s.ID == (ulong)onlineId) || (legacyId > 0 && s.LegacyScoreId == (ulong)legacyId))?.User;
 
                     if (known != null)
                     {
@@ -905,6 +913,15 @@ namespace osu_replay_renderer_netcore
                 }
             }
 
+            // A play that names no account goes with the one chosen for such plays, but stays its own:
+            // it keeps the name it was made under, and none of that account's scores are taken for it.
+            if (userId <= 1 && !string.IsNullOrWhiteSpace(OfflineProfile) && chosenProfile(api, ruleset) is APIUser chosen)
+            {
+                userId = chosen.OnlineID;
+                player = new APIUser { Id = chosen.OnlineID, Username = player.Username, CountryCode = chosen.CountryCode, AvatarUrl = chosen.AvatarUrl };
+                Online.OnlineContext.PlayerAssigned = true;
+            }
+
             if (userId > 1)
             {
                 // The game finds the avatar itself once it knows which user this is.
@@ -916,6 +933,36 @@ namespace osu_replay_renderer_netcore
             }
 
             Console.WriteLine($"Player: {player.Username} (id {userId}); beatmap status: {Online.OnlineContext.Status?.ToString() ?? "unknown"}.");
+        }
+
+        /// <summary>The account chosen for plays that name none, or null when it cannot be found.</summary>
+        private APIUser chosenProfile(Online.OsuApi api, string ruleset)
+        {
+            string profile = OfflineProfile.Trim();
+            bool byNumber = int.TryParse(profile, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int id) && id > 1;
+
+            if (api != null)
+            {
+                try
+                {
+                    APIUser found = byNumber ? api.GetUser(id, ruleset) : api.LookupUser(profile, ruleset);
+
+                    if (found != null)
+                        return found;
+
+                    Console.WriteLine($"The profile for plays without an account: osu! has no user {profile}.");
+                    return null;
+                }
+                catch (Exception e)
+                {
+                    Console.Error.WriteLine("The profile for plays without an account could not be fetched: " + e.Message);
+                }
+            }
+            else if (!byNumber)
+                Console.WriteLine("The profile for plays without an account is given by name, which takes an osu! API application to look up. Its number works without one.");
+
+            // The picture is found by the number alone.
+            return byNumber ? new APIUser { Id = id } : null;
         }
 
         [Resolved]

@@ -123,6 +123,10 @@ namespace osu_replay_renderer_netcore.Online
             => get<APIScoresCollection>($"beatmaps/{beatmapId}/scores?type=global&mode={Uri.EscapeDataString(rulesetShortName)}&limit={limit}{(stableOnly ? "&legacy_only=1" : "")}")?.Scores
                ?? new List<SoloScoreInfo>();
 
+        /// <summary>A user by number, or null when there is none of it.</summary>
+        public APIUser GetUser(int id, string rulesetShortName)
+            => get<APIUser>($"users/{id}/{Uri.EscapeDataString(rulesetShortName)}?key=id");
+
         /// <summary>A user by name, or null when nobody has it.</summary>
         public APIUser LookupUser(string username, string rulesetShortName)
             => get<APIUser>($"users/@{Uri.EscapeDataString(username)}/{Uri.EscapeDataString(rulesetShortName)}");

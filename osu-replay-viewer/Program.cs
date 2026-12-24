@@ -83,6 +83,7 @@ namespace osu_replay_renderer_netcore
             OptionDescription noCardSounds;
             OptionDescription noStableStyle;
             OptionDescription leaderboardByPp;
+            OptionDescription offlineProfile;
             OptionDescription musicVolume;
             OptionDescription hitSoundVolume;
             OptionDescription cardVolume;
@@ -299,6 +300,13 @@ namespace osu_replay_renderer_netcore
                         Description = "Put the leaderboards, during play and on the results card, in order of performance points instead of score",
                         DoubleDashes = new[] { "leaderboard-by-pp" }
                     },
+                    offlineProfile = new()
+                    {
+                        Name = "Offline Profile",
+                        Description = "The osu! account whose picture and flag go with plays that name no account, such as ones made offline. By name, which takes an osu! API application, or by number",
+                        DoubleDashes = new[] { "offline-profile" },
+                        Parameters = new[] { "Name or number" }
+                    },
                     noScorePanel = new()
                     {
                         Name = "No Score Panel",
@@ -420,6 +428,7 @@ namespace osu_replay_renderer_netcore
             {
                 cli.ProcessOptionsAndFilter(args);
                 if (test.Triggered) return 0;
+                game.OfflineProfile = offlineProfile.Triggered ? offlineProfile[0] : null;
                 game.LazerDataFolder = Lazer.LazerLocator.Find(lazerDirectory.Triggered ? lazerDirectory[0] : null);
 
                 if (listJson.Triggered)

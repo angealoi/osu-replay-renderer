@@ -13,6 +13,12 @@ namespace osu_replay_renderer_netcore.Online
         /// <summary>The player as the website knows them, with their avatar. Null when unknown.</summary>
         public static APIUser Player;
 
+        /// <summary>
+        /// Whether <see cref="Player"/> is the account chosen for plays that name none, rather than
+        /// one the play itself names. Its scores on the leaderboard are then not this play.
+        /// </summary>
+        public static bool PlayerAssigned;
+
         /// <summary>The beatmap's global leaderboard, best first. Null when it was not fetched.</summary>
         public static List<SoloScoreInfo> Leaderboard;
 
