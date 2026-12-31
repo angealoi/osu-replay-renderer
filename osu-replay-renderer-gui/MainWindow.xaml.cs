@@ -490,7 +490,8 @@ namespace OsuReplayRendererGui
 
             if (!game.DownloadBackgrounds) arguments.Add("--no-background-download");
             if (!game.KeyHistory) arguments.Add("--no-key-history");
-            arguments.AddRange(new[] { "--key-history-side", game.KeyHistoryLeft ? "left" : "right" });
+            // One for each mode: the renderer takes the one of the replay's mode.
+            arguments.AddRange(new[] { "--key-history-side", string.Join(",", HudModeBox.Items.Cast<Choice<string>>().Select(mode => $"{mode.Value}={(game.KeyHistoryLeftModes.Contains(mode.Value) ? "left" : "right")}")) });
             if (!game.HitErrorBar) arguments.Add("--no-hit-error-bar");
             if (!game.ScorePanel) arguments.Add("--no-score-panel");
             if (!game.StableStyle) arguments.Add("--no-stable-style");
@@ -738,12 +739,43 @@ namespace OsuReplayRendererGui
             SnakingOutCheck.IsChecked = game.SnakingOut;
             HitAnimationsCheck.IsChecked = game.HitAnimations;
             KeyHistoryCheck.IsChecked = game.KeyHistory;
-            KeyHistorySideBox.SelectedIndex = game.KeyHistoryLeft ? 1 : 0;
+            keyLeftModes.Clear();
+            keyLeftModes.UnionWith(game.KeyHistoryLeftModes ?? new List<string>());
+            showKeyHistorySide();
             HitErrorBarCheck.IsChecked = game.HitErrorBar;
             ScorePanelCheck.IsChecked = game.ScorePanel;
             StableStyleCheck.IsChecked = game.StableStyle;
             FadeOnLowHealthCheck.IsChecked = game.FadeOnLowHealth;
             LightenDuringBreaksCheck.IsChecked = game.LightenDuringBreaks;
+        }
+
+        /// <summary>
+        /// The modes whose key rows have their form for the left of the screen. The box shows
+        /// the choice for the mode picked beside the layout buttons, and changes that one.
+        /// </summary>
+        private readonly HashSet<string> keyLeftModes = new HashSet<string>();
+
+        private bool showingKeyHistorySide;
+
+        private void showKeyHistorySide()
+        {
+            if (HudModeBox?.SelectedItem is not Choice<string> mode || KeyHistorySideBox == null) return;
+
+            showingKeyHistorySide = true;
+            KeyHistorySideBox.SelectedIndex = keyLeftModes.Contains(mode.Value) ? 1 : 0;
+            showingKeyHistorySide = false;
+        }
+
+        private void HudMode_Changed(object sender, SelectionChangedEventArgs e) => showKeyHistorySide();
+
+        private void KeyHistorySide_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            if (showingKeyHistorySide || HudModeBox?.SelectedItem is not Choice<string> mode) return;
+
+            if (KeyHistorySideBox.SelectedIndex == 1)
+                keyLeftModes.Add(mode.Value);
+            else
+                keyLeftModes.Remove(mode.Value);
         }
 
         private GameSettings readGameSettings() => new()
@@ -769,7 +801,7 @@ namespace OsuReplayRendererGui
             SnakingOut = SnakingOutCheck.IsChecked == true,
             HitAnimations = HitAnimationsCheck.IsChecked == true,
             KeyHistory = KeyHistoryCheck.IsChecked == true,
-            KeyHistoryLeft = KeyHistorySideBox.SelectedIndex == 1,
+            KeyHistoryLeftModes = keyLeftModes.OrderBy(mode => mode).ToList(),
             HitErrorBar = HitErrorBarCheck.IsChecked == true,
             ScorePanel = ScorePanelCheck.IsChecked == true,
             StableStyle = StableStyleCheck.IsChecked == true,
@@ -1072,7 +1104,9 @@ namespace OsuReplayRendererGui
         public bool SnakingOut { get; set; } = true;
         public bool HitAnimations { get; set; } = true;
         public bool KeyHistory { get; set; } = true;
-        public bool KeyHistoryLeft { get; set; }
+
+        /// <summary>The modes whose key rows are drawn in their form for the left of the screen.</summary>
+        public List<string> KeyHistoryLeftModes { get; set; } = new();
         public bool HitErrorBar { get; set; } = true;
         public bool ScorePanel { get; set; } = true;
 

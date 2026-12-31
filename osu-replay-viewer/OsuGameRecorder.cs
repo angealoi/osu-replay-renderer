@@ -65,8 +65,31 @@ namespace osu_replay_renderer_netcore
         /// <summary>Show a row for each key with a tile for every press (<see cref="HUD.KeyHistory"/>).</summary>
         public bool ShowKeyHistory = true;
 
-        /// <summary>Draw the key rows in their form for the left of the screen, and put them there.</summary>
-        public bool KeyHistoryLeft;
+        /// <summary>
+        /// Which side of the screen the key rows are made for: "left" or "right" for every mode,
+        /// or one for each mode by its short name, as in "osu=right,taiko=left".
+        /// </summary>
+        public string KeyHistorySide = "right";
+
+        /// <summary>Whether a mode's key rows are drawn in their form for the left of the screen, and put there.</summary>
+        public bool KeyHistoryLeftIn(string mode)
+        {
+            bool left = false;
+
+            foreach (string part in (KeyHistorySide ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                int at = part.IndexOf('=');
+                bool isLeft = part[(at + 1)..].Trim().Equals("left", StringComparison.OrdinalIgnoreCase);
+
+                // One with no mode is for every mode that is not named.
+                if (at < 0)
+                    left = isLeft;
+                else if (part[..at].Trim().Equals(mode, StringComparison.OrdinalIgnoreCase))
+                    return isLeft;
+            }
+
+            return left;
+        }
 
         /// <summary>Show the combo, hit error bar and pp along the bottom (<see cref="HUD.HitErrorBar"/>).</summary>
         public bool ShowHitErrorBar = true;

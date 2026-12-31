@@ -260,17 +260,17 @@
                                     <TextBlock Style="{StaticResource Label}" Margin="0,4,0,4" Text="순위표 정렬 (게임 중 · 결과 화면)" />
                                     <ComboBox x:Name="LeaderboardSortBox" Margin="0,0,0,8" />
                                     <CheckBox x:Name="KeyHistoryCheck" Content="키 입력 기록 (누른 길이가 타일로 흐름)" />
-                                    <ComboBox x:Name="KeyHistorySideBox" Margin="28,0,0,8" ToolTip="키 입력 기록을 화면 어느 쪽에 둘지에 맞춘 모양. 왼쪽용은 오른쪽용을 좌우로 뒤집은 것이고, 둘의 위치는 배치 편집에서 따로 저장됩니다." />
+                                    <ComboBox x:Name="KeyHistorySideBox" Margin="28,0,0,8" SelectionChanged="KeyHistorySide_Changed" ToolTip="키 입력 기록을 화면 어느 쪽에 둘지에 맞춘 모양. 아래 '추가 HUD 조각의 위치'에서 고른 모드의 것이며, 모드마다 따로 저장됩니다. 왼쪽용은 오른쪽용을 좌우로 뒤집은 것이고, 둘의 위치는 배치 편집에서 따로 저장됩니다." />
                                     <CheckBox x:Name="HitErrorBarCheck" Content="히트 에러 바 (콤보 · UR · PP)" />
                                     <CheckBox x:Name="ScorePanelCheck" Content="점수 패널 (진행 바 · 점수 · 정확도 · 랭크)" />
                                     <CheckBox x:Name="StableStyleCheck" Content="stable 플레이는 stable 점수 · 순위표로" ToolTip="osu!stable에서 플레이한 리플레이를 stable의 점수와 stable 순위표로 보여 주고, Classic 모드 표시를 뺍니다. 스탠다드 모드에만 적용됩니다." />
                                     <TextBlock Style="{StaticResource Label}" Text="추가 HUD 조각의 위치" />
                                     <StackPanel Orientation="Horizontal">
-                                        <ComboBox x:Name="HudModeBox" MinWidth="84" Margin="0,0,8,0" VerticalContentAlignment="Center" ToolTip="배치를 편집하거나 되돌릴 모드. 배치는 모드마다 따로 저장됩니다." />
+                                        <ComboBox x:Name="HudModeBox" MinWidth="84" Margin="0,0,8,0" VerticalContentAlignment="Center" SelectionChanged="HudMode_Changed" ToolTip="배치와 키 입력 기록의 모양을 정할 모드. 둘 다 모드마다 따로 저장됩니다." />
                                         <Button Content="배치 편집..." Padding="12,6" Click="EditHudLayout_Click" />
                                         <Button Content="기본 위치로" Padding="12,6" Margin="8,0,0,0" Click="ResetHudLayout_Click" />
                                     </StackPanel>
-                                    <TextBlock TextWrapping="Wrap" Opacity="0.6" FontSize="12" Margin="0,8,0,0" Text="고른 모드의 테스트 맵이 창으로 뜹니다. HUD 조각을 끌어서 옮기고 크기를 바꾼 뒤 창을 닫으세요. 배치는 모드마다 따로 저장되고, 아직 정하지 않은 모드는 osu! 배치에서 시작합니다. 플레이필드는 osu! 모드에서만 옮길 수 있습니다. 단축키는 창 가운데에 나옵니다." />
+                                    <TextBlock TextWrapping="Wrap" Opacity="0.6" FontSize="12" Margin="0,8,0,0" Text="고른 모드의 테스트 맵이 창으로 뜹니다. HUD 조각을 끌어서 옮기고 크기를 바꾼 뒤 창을 닫으세요. 배치는 모드마다 따로 저장되고, 아직 정하지 않은 모드는 osu! 배치에서 시작합니다. 키 입력 기록의 모양도 모드마다 따로 고릅니다. 플레이필드는 osu! 모드에서만 옮길 수 있습니다. 단축키는 창 가운데에 나옵니다." />
                                 </StackPanel>
                             </Border>
                             <Border Style="{StaticResource Card}">

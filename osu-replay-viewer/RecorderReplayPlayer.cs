@@ -122,9 +122,11 @@ namespace osu_replay_renderer_netcore
             if (game.ShowKeyHistory)
             {
                 hidden.Add("KeyCounterDisplay");
-                var keys = new HUD.KeyHistory(HUDOverlay.InputCountController, () => DrawableRuleset.FrameStableClock.CurrentTime, () => GameplayClockContainer.GetTrueGameplayRate(), game.KeyHistoryLeft);
+                // Chosen for each mode, as the layout is.
+                bool leftSide = game.KeyHistoryLeftIn(GameplayState.Ruleset.RulesetInfo.ShortName);
+                var keys = new HUD.KeyHistory(HUDOverlay.InputCountController, () => DrawableRuleset.FrameStableClock.CurrentTime, () => GameplayClockContainer.GetTrueGameplayRate(), leftSide);
 
-                if (game.KeyHistoryLeft)
+                if (leftSide)
                     place(keys, "keysleft", "키 입력 (왼쪽용)", (GameplayState.Ruleset.RulesetInfo.OnlineID == 0 ? 10f : 196f) / 1366, 762f / 768);
                 else
                     place(keys, "keys", "키 입력", 1116f / 1366, 600f / 768);

@@ -287,7 +287,7 @@ namespace osu_replay_renderer_netcore
                     keyHistorySide = new()
                     {
                         Name = "Key History Side",
-                        Description = "Which side of the screen the key rows are made for: right (names at the right, tiles drifting left) or left (the mirror image). Each has its own place in the HUD layout",
+                        Description = "Which side of the screen the key rows are made for: right (names at the right, tiles drifting left) or left (the mirror image). Each has its own place in the HUD layout. One for each mode can be given, as in 'osu=right,taiko=left'",
                         DoubleDashes = new[] { "key-history-side" },
                         Parameters = new[] { "Side = right" },
                         ProcessedParameters = new[] { "right" }
@@ -561,7 +561,7 @@ namespace osu_replay_renderer_netcore
                 game.HudEditMode = editing;
                 game.HudEditRuleset = hudEditRuleset[0];
                 game.ShowKeyHistory = !noKeyHistory.Triggered;
-                game.KeyHistoryLeft = keyHistorySide[0].Trim().Equals("left", StringComparison.OrdinalIgnoreCase);
+                game.KeyHistorySide = keyHistorySide[0];
                 game.ShowHitErrorBar = !noHitErrorBar.Triggered;
                 game.ShowScorePanel = !noScorePanel.Triggered;
                 game.CardSounds = !noCardSounds.Triggered;
