@@ -115,11 +115,19 @@ namespace osu_replay_renderer_netcore
                 config.SetValue(osu.Game.Configuration.OsuSetting.GameplayLeaderboard, false);
             }
 
-            // On the right, above the game's own key counter.
+            // On the right, above the game's own key counter. Its form for the left of the
+            // screen keeps a place of its own: the two are told apart by name, so choosing the
+            // other form does not put it where this one was. It goes under the graph where the
+            // mode has few enough keys to fit there, as osu! has, and beside the graph otherwise.
             if (game.ShowKeyHistory)
             {
                 hidden.Add("KeyCounterDisplay");
-                place(new HUD.KeyHistory(HUDOverlay.InputCountController, () => DrawableRuleset.FrameStableClock.CurrentTime, () => GameplayClockContainer.GetTrueGameplayRate()), "keys", "키 입력", 1116f / 1366, 600f / 768);
+                var keys = new HUD.KeyHistory(HUDOverlay.InputCountController, () => DrawableRuleset.FrameStableClock.CurrentTime, () => GameplayClockContainer.GetTrueGameplayRate(), game.KeyHistoryLeft);
+
+                if (game.KeyHistoryLeft)
+                    place(keys, "keysleft", "키 입력 (왼쪽용)", (GameplayState.Ruleset.RulesetInfo.OnlineID == 0 ? 10f : 196f) / 1366, 762f / 768);
+                else
+                    place(keys, "keys", "키 입력", 1116f / 1366, 600f / 768);
             }
 
             // Along the bottom, in the middle, above the game's progress bar.

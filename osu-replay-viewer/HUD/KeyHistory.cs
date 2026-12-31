@@ -20,6 +20,10 @@ namespace osu_replay_renderer_netcore.HUD
     /// and a tile for every press that grows out of the bar while the key is held and then
     /// drifts away to the left, fading as it goes.
     ///
+    /// That is the form for the right of the screen, with the keys' names at its outer edge.
+    /// The form for the left is its mirror image: the names at the left, the tiles drifting
+    /// to the right.
+    ///
     /// Laid out after "KeyOverlay by HosizoraN", a tosu counter drawn for a 1080p screen, so
     /// its sizes are multiplied by 768/1080 for the game's coordinates. The keys are the ones
     /// the game's own key counter counts, so every ruleset gets its own rows.
@@ -64,6 +68,7 @@ namespace osu_replay_renderer_netcore.HUD
         private readonly InputCountController controller;
         private readonly Func<double> pressTime;
         private readonly Func<double> rate;
+        private readonly bool leftSide;
         private readonly List<Row> rows = new List<Row>();
 
         /// <param name="pressTime">
@@ -72,11 +77,13 @@ namespace osu_replay_renderer_netcore.HUD
         /// than the frame the press is drawn on.
         /// </param>
         /// <param name="rate">How fast the beatmap is being played, for speed-changing mods.</param>
-        public KeyHistory(InputCountController controller, Func<double> pressTime, Func<double> rate)
+        /// <param name="leftSide">Draw the form for the left of the screen instead of the one for the right.</param>
+        public KeyHistory(InputCountController controller, Func<double> pressTime, Func<double> rate, bool leftSide = false)
         {
             this.controller = controller;
             this.pressTime = pressTime;
             this.rate = rate;
+            this.leftSide = leftSide;
             Width = tiles_width + bar_width + name_gap + name_width;
         }
 
@@ -94,7 +101,7 @@ namespace osu_replay_renderer_netcore.HUD
                 bool smoke = triggers[i] is KeyCounterActionTrigger<OsuAction> { Action: OsuAction.Smoke };
                 if (!smoke && name.Length > 1 && name[0] == 'B' && int.TryParse(name.AsSpan(1), out int number)) name = $"K{number}";
 
-                var row = new Row(name) { Y = i * row_pitch + (row_pitch - row_height) / 2 };
+                var row = new Row(name, leftSide) { Y = i * row_pitch + (row_pitch - row_height) / 2 };
 
                 rows.Add(row);
                 AddInternal(row);
@@ -114,6 +121,7 @@ namespace osu_replay_renderer_netcore.HUD
 
         private partial class Row : CompositeDrawable
         {
+            private readonly bool leftSide;
             private readonly Container tileArea;
             private readonly Box bar;
             private readonly OsuSpriteText count;
@@ -133,13 +141,24 @@ namespace osu_replay_renderer_netcore.HUD
                 public Drawable Drawable;
             }
 
-            public Row(string name)
+            public Row(string name, bool leftSide)
             {
+                this.leftSide = leftSide;
+
                 RelativeSizeAxes = Axes.X;
                 Height = row_height;
 
                 // A key that has not been pressed yet has no row.
                 Alpha = 0;
+
+                // Everything is laid out for the right of the screen. For the left, each part
+                // stands as far from the left edge as it did from the right, and what was held
+                // by its right end is held by its left.
+                float width = tiles_width + bar_width + name_gap + name_width;
+                float at(float x, float partWidth = 0) => leftSide ? width - x - partWidth : x;
+                Anchor inner = leftSide ? Anchor.CentreLeft : Anchor.CentreRight;
+                Anchor outer = leftSide ? Anchor.CentreRight : Anchor.CentreLeft;
+                Anchor innerTop = leftSide ? Anchor.TopLeft : Anchor.TopRight;
 
                 InternalChild = new Container
                 {
@@ -148,13 +167,14 @@ namespace osu_replay_renderer_netcore.HUD
                     {
                         tileArea = new Container
                         {
+                            X = at(0, run_length),
                             Width = run_length,
                             RelativeSizeAxes = Axes.Y,
                             Masking = true,
                         },
                         new Container
                         {
-                            X = tiles_width,
+                            X = at(tiles_width, bar_width),
                             Width = bar_width,
                             RelativeSizeAxes = Axes.Y,
                             Masking = true,
@@ -164,8 +184,8 @@ namespace osu_replay_renderer_netcore.HUD
                         new FillFlowContainer
                         {
                             Anchor = Anchor.CentreLeft,
-                            Origin = Anchor.CentreRight,
-                            X = tiles_width - count_gap,
+                            Origin = inner,
+                            X = at(tiles_width - count_gap),
                             AutoSizeAxes = Axes.Both,
                             Direction = FillDirection.Vertical,
                             Spacing = new Vector2(0, -2 * s),
@@ -173,16 +193,16 @@ namespace osu_replay_renderer_netcore.HUD
                             {
                                 count = new OsuSpriteText
                                 {
-                                    Anchor = Anchor.TopRight,
-                                    Origin = Anchor.TopRight,
+                                    Anchor = innerTop,
+                                    Origin = innerTop,
                                     Font = OsuFont.Default.With(size: count_size, weight: FontWeight.Regular),
                                     Shadow = true,
                                     Text = "0",
                                 },
                                 new FillFlowContainer
                                 {
-                                    Anchor = Anchor.TopRight,
-                                    Origin = Anchor.TopRight,
+                                    Anchor = innerTop,
+                                    Origin = innerTop,
                                     AutoSizeAxes = Axes.Both,
                                     Direction = FillDirection.Horizontal,
                                     Children = new Drawable[]
@@ -211,8 +231,8 @@ namespace osu_replay_renderer_netcore.HUD
                         new OsuSpriteText
                         {
                             Anchor = Anchor.CentreLeft,
-                            Origin = Anchor.CentreLeft,
-                            X = tiles_width + bar_width + name_gap,
+                            Origin = outer,
+                            X = at(tiles_width + bar_width + name_gap),
                             Font = OsuFont.Default.With(size: font_size, weight: FontWeight.Regular),
                             Text = name.ToUpperInvariant(),
                         },
@@ -242,7 +262,7 @@ namespace osu_replay_renderer_netcore.HUD
                 lastPressTime = time;
                 lastPress = Time.Current;
 
-                held = new Tile { Drawable = createTile() };
+                held = new Tile { Drawable = createTile(leftSide) };
                 tiles.Add(held);
                 tileArea.Add(held.Drawable);
                 place(held);
@@ -254,12 +274,12 @@ namespace osu_replay_renderer_netcore.HUD
                 bar.Colour = idle_colour;
             }
 
-            private static Drawable createTile() => new Container
+            private static Drawable createTile(bool leftSide) => new Container
             {
                 RelativeSizeAxes = Axes.Y,
                 Height = 0.95f,
                 Anchor = Anchor.CentreLeft,
-                Origin = Anchor.CentreRight,
+                Origin = leftSide ? Anchor.CentreLeft : Anchor.CentreRight,
                 Masking = true,
                 CornerRadius = 5 * s,
                 Alpha = 0.5f,
@@ -301,16 +321,20 @@ namespace osu_replay_renderer_netcore.HUD
             /// <summary>
             /// A tile's right end starts at the bar's right edge and moves left from there. The
             /// tile is given the fade of the stretch it lies over: each tile is one shape with
-            /// one gradient, so nothing shows where the fade begins.
+            /// one gradient, so nothing shows where the fade begins. For the left of the screen
+            /// it is the other way round: from the bar's left edge, to the right.
             /// </summary>
             private void place(Tile tile)
             {
-                float right = run_length - tile.Offset;
-                float left = right - tile.Length;
+                // Measured from the far end of the run, as the fade is.
+                float near = run_length - tile.Offset;
+                float far = near - tile.Length;
 
                 tile.Drawable.Width = tile.Length;
-                tile.Drawable.X = right;
-                tile.Drawable.Colour = ColourInfo.GradientHorizontal(fadeAt(left), fadeAt(right));
+                tile.Drawable.X = leftSide ? run_length - near : near;
+                tile.Drawable.Colour = leftSide
+                    ? ColourInfo.GradientHorizontal(fadeAt(near), fadeAt(far))
+                    : ColourInfo.GradientHorizontal(fadeAt(far), fadeAt(near));
             }
 
             /// <summary>How much of a tile shows at a point of the run, measured from its far end.</summary>

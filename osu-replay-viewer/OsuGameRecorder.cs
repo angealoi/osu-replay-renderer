@@ -65,6 +65,9 @@ namespace osu_replay_renderer_netcore
         /// <summary>Show a row for each key with a tile for every press (<see cref="HUD.KeyHistory"/>).</summary>
         public bool ShowKeyHistory = true;
 
+        /// <summary>Draw the key rows in their form for the left of the screen, and put them there.</summary>
+        public bool KeyHistoryLeft;
+
         /// <summary>Show the combo, hit error bar and pp along the bottom (<see cref="HUD.HitErrorBar"/>).</summary>
         public bool ShowHitErrorBar = true;
 

@@ -131,6 +131,7 @@ namespace OsuReplayRendererGui
             OfflineProfileBox.Text = settings.OfflineProfile ?? "";
 
             LeaderboardSortBox.ItemsSource = new[] { "점수 순", "PP 순" };
+            KeyHistorySideBox.ItemsSource = new[] { "오른쪽용 (타일이 왼쪽으로 흐름)", "왼쪽용 (타일이 오른쪽으로 흐름)" };
 
             IntroBox.ItemsSource = new[]
             {
@@ -489,6 +490,7 @@ namespace OsuReplayRendererGui
 
             if (!game.DownloadBackgrounds) arguments.Add("--no-background-download");
             if (!game.KeyHistory) arguments.Add("--no-key-history");
+            arguments.AddRange(new[] { "--key-history-side", game.KeyHistoryLeft ? "left" : "right" });
             if (!game.HitErrorBar) arguments.Add("--no-hit-error-bar");
             if (!game.ScorePanel) arguments.Add("--no-score-panel");
             if (!game.StableStyle) arguments.Add("--no-stable-style");
@@ -736,6 +738,7 @@ namespace OsuReplayRendererGui
             SnakingOutCheck.IsChecked = game.SnakingOut;
             HitAnimationsCheck.IsChecked = game.HitAnimations;
             KeyHistoryCheck.IsChecked = game.KeyHistory;
+            KeyHistorySideBox.SelectedIndex = game.KeyHistoryLeft ? 1 : 0;
             HitErrorBarCheck.IsChecked = game.HitErrorBar;
             ScorePanelCheck.IsChecked = game.ScorePanel;
             StableStyleCheck.IsChecked = game.StableStyle;
@@ -766,6 +769,7 @@ namespace OsuReplayRendererGui
             SnakingOut = SnakingOutCheck.IsChecked == true,
             HitAnimations = HitAnimationsCheck.IsChecked == true,
             KeyHistory = KeyHistoryCheck.IsChecked == true,
+            KeyHistoryLeft = KeyHistorySideBox.SelectedIndex == 1,
             HitErrorBar = HitErrorBarCheck.IsChecked == true,
             ScorePanel = ScorePanelCheck.IsChecked == true,
             StableStyle = StableStyleCheck.IsChecked == true,
@@ -1068,6 +1072,7 @@ namespace OsuReplayRendererGui
         public bool SnakingOut { get; set; } = true;
         public bool HitAnimations { get; set; } = true;
         public bool KeyHistory { get; set; } = true;
+        public bool KeyHistoryLeft { get; set; }
         public bool HitErrorBar { get; set; } = true;
         public bool ScorePanel { get; set; } = true;
 

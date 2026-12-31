@@ -260,6 +260,7 @@
                                     <TextBlock Style="{StaticResource Label}" Margin="0,4,0,4" Text="순위표 정렬 (게임 중 · 결과 화면)" />
                                     <ComboBox x:Name="LeaderboardSortBox" Margin="0,0,0,8" />
                                     <CheckBox x:Name="KeyHistoryCheck" Content="키 입력 기록 (누른 길이가 타일로 흐름)" />
+                                    <ComboBox x:Name="KeyHistorySideBox" Margin="28,0,0,8" ToolTip="키 입력 기록을 화면 어느 쪽에 둘지에 맞춘 모양. 왼쪽용은 오른쪽용을 좌우로 뒤집은 것이고, 둘의 위치는 배치 편집에서 따로 저장됩니다." />
                                     <CheckBox x:Name="HitErrorBarCheck" Content="히트 에러 바 (콤보 · UR · PP)" />
                                     <CheckBox x:Name="ScorePanelCheck" Content="점수 패널 (진행 바 · 점수 · 정확도 · 랭크)" />
                                     <CheckBox x:Name="StableStyleCheck" Content="stable 플레이는 stable 점수 · 순위표로" ToolTip="osu!stable에서 플레이한 리플레이를 stable의 점수와 stable 순위표로 보여 주고, Classic 모드 표시를 뺍니다. 스탠다드 모드에만 적용됩니다." />

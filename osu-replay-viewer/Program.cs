@@ -79,6 +79,7 @@ namespace osu_replay_renderer_netcore
             OptionDescription hudEdit;
             OptionDescription hudEditRuleset;
             OptionDescription noKeyHistory;
+            OptionDescription keyHistorySide;
             OptionDescription noHitErrorBar;
             OptionDescription noScorePanel;
             OptionDescription noCardSounds;
@@ -282,6 +283,14 @@ namespace osu_replay_renderer_netcore
                         Name = "No Key History",
                         Description = "Leave out the rows that show each key's presses as tiles",
                         DoubleDashes = new[] { "no-key-history" }
+                    },
+                    keyHistorySide = new()
+                    {
+                        Name = "Key History Side",
+                        Description = "Which side of the screen the key rows are made for: right (names at the right, tiles drifting left) or left (the mirror image). Each has its own place in the HUD layout",
+                        DoubleDashes = new[] { "key-history-side" },
+                        Parameters = new[] { "Side = right" },
+                        ProcessedParameters = new[] { "right" }
                     },
                     noHitErrorBar = new()
                     {
@@ -552,6 +561,7 @@ namespace osu_replay_renderer_netcore
                 game.HudEditMode = editing;
                 game.HudEditRuleset = hudEditRuleset[0];
                 game.ShowKeyHistory = !noKeyHistory.Triggered;
+                game.KeyHistoryLeft = keyHistorySide[0].Trim().Equals("left", StringComparison.OrdinalIgnoreCase);
                 game.ShowHitErrorBar = !noHitErrorBar.Triggered;
                 game.ShowScorePanel = !noScorePanel.Triggered;
                 game.CardSounds = !noCardSounds.Triggered;
