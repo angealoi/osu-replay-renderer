@@ -101,6 +101,15 @@ namespace OsuReplayRendererGui
                 new Choice<int>("32배", 32)
             };
 
+            HudModeBox.ItemsSource = new[]
+            {
+                new Choice<string>("osu!", "osu"),
+                new Choice<string>("taiko", "taiko"),
+                new Choice<string>("catch", "fruits"),
+                new Choice<string>("mania", "mania")
+            };
+            HudModeBox.SelectedIndex = 0;
+
             RulesetBox.ItemsSource = new[]
             {
                 new Choice<string?>("모든 룰셋", null),
@@ -348,9 +357,17 @@ namespace OsuReplayRendererGui
 
             try
             {
-                // The renderer keeps the layout in this file; without it the usual places are used.
-                File.Delete(osu_replay_renderer_netcore.HUD.HudLayout.FilePath);
-                StatusText.Text = "HUD를 기본 위치로 되돌렸습니다.";
+                var mode = (Choice<string>)HudModeBox.SelectedItem;
+                string file = osu_replay_renderer_netcore.HUD.HudLayout.FileFor(mode.Value);
+
+                // The renderer keeps each mode's layout in a file. Without osu!'s the usual places are
+                // used; another mode without one would take osu!'s, so it is given an empty one.
+                if (mode.Value == osu_replay_renderer_netcore.HUD.HudLayout.FIRST_MODE)
+                    File.Delete(file);
+                else
+                    File.WriteAllText(file, "{}");
+
+                StatusText.Text = $"{mode.Label} 모드의 HUD를 기본 위치로 되돌렸습니다.";
             }
             catch (Exception ex)
             {
@@ -391,7 +408,7 @@ namespace OsuReplayRendererGui
             var encoder = ((Choice<(string name, string preset)>)EncoderBox.SelectedItem).Value;
 
             var arguments = new List<string> { "--yes" };
-            arguments.AddRange(editHudLayout ? new[] { "--hud-edit" } : new[] { "--record-output", output });
+            arguments.AddRange(editHudLayout ? new[] { "--hud-edit", "--hud-edit-ruleset", ((Choice<string>)HudModeBox.SelectedItem).Value } : new[] { "--record-output", output });
 
             if (editHudLayout)
             {

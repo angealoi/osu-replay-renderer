@@ -59,6 +59,9 @@ namespace osu_replay_renderer_netcore
         /// </summary>
         public bool HudEditMode;
 
+        /// <summary>The mode whose layout is edited, by its short name.</summary>
+        public string HudEditRuleset = HUD.HudLayout.FIRST_MODE;
+
         /// <summary>Show a row for each key with a tile for every press (<see cref="HUD.KeyHistory"/>).</summary>
         public bool ShowKeyHistory = true;
 
@@ -744,10 +747,11 @@ namespace osu_replay_renderer_netcore
                     break;
                 case "testmap":
                     // The layout editor's own map, played by the game itself.
-                    var testRuleset = new OsuRuleset();
+                    // For another mode it is turned into that mode's notes, as any osu! map can be.
+                    Ruleset testRuleset = RulesetStore.AvailableRulesets.FirstOrDefault(r => r.ShortName == HudEditRuleset)?.CreateInstance() ?? new OsuRuleset();
                     var testAutoplay = testRuleset.GetAutoplayMod();
 
-                    testWorking = HUD.TestMap.Create(Audio);
+                    testWorking = HUD.TestMap.Create(Audio, testRuleset is OsuRuleset);
                     score = testAutoplay.CreateScoreFromReplayData(testWorking.GetPlayableBeatmap(testRuleset.RulesetInfo, new[] { testAutoplay }), new[] { testAutoplay });
                     score.ScoreInfo.BeatmapInfo = testWorking.BeatmapInfo;
                     score.ScoreInfo.Mods = new[] { testAutoplay };

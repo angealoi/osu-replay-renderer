@@ -1,4 +1,5 @@
 using osu.Framework.Audio;
+using osu.Game.Audio;
 using osu.Framework.Audio.Track;
 using osu.Framework.Graphics.Textures;
 using osu.Game.Beatmaps;
@@ -17,6 +18,10 @@ namespace osu_replay_renderer_netcore.HUD
     /// HUD something to show; then comes a ring of circles standing on the very edge of the
     /// field, all to be hit at the same moment, and the editor stops the clock just before it.
     /// What is then on screen is the furthest that a circle can ever reach.
+    /// <para>
+    /// The other modes have no such edge: their notes run along a field of a fixed shape. For them
+    /// the notes simply keep coming, so that the field is full of them when the clock stops.
+    /// </para>
     /// </summary>
     public static class TestMap
     {
@@ -31,7 +36,11 @@ namespace osu_replay_renderer_netcore.HUD
 
         private static readonly Vector2 field = new Vector2(512, 384);
 
-        public static WorkingBeatmap Create(AudioManager audio)
+        /// <summary>How long the notes keep coming after the clock has stopped, for the modes they scroll in.</summary>
+        private const double run_on = 4000;
+
+        /// <param name="edge">Whether to end on the ring at the field's edge, as for osu!, rather than run on.</param>
+        public static WorkingBeatmap Create(AudioManager audio, bool edge = true)
         {
             var difficulty = new BeatmapDifficulty
             {
@@ -48,7 +57,7 @@ namespace osu_replay_renderer_netcore.HUD
             beatmap.BeatmapInfo.DifficultyName = "CS 2";
             beatmap.BeatmapInfo.Metadata = new BeatmapMetadata { Title = "HUD layout", Artist = "Test map" };
             beatmap.BeatmapInfo.BeatmapSet = new BeatmapSetInfo();
-            beatmap.BeatmapInfo.Length = EDGE_TIME;
+            beatmap.BeatmapInfo.Length = edge ? EDGE_TIME : EDGE_TIME + run_on;
             beatmap.BeatmapInfo.BPM = 200;
 
             beatmap.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 300 });
@@ -68,18 +77,39 @@ namespace osu_replay_renderer_netcore.HUD
                 });
             }
 
+            if (!edge)
+            {
+                // From side to side and back, so that every column and both kinds of drum beat come up.
+                for (double time = EDGE_TIME - 300; time <= EDGE_TIME + run_on; time += 150, count++)
+                {
+                    var circle = new HitCircle
+                    {
+                        StartTime = time,
+                        Position = new Vector2(field.X / 2 + (float)Math.Sin(count * Math.PI * 2 / 14) * 230, field.Y / 2),
+                        NewCombo = count % 8 == 0,
+                    };
+
+                    if (count % 3 == 0)
+                        circle.Samples.Add(new HitSampleInfo(HitSampleInfo.HIT_CLAP));
+
+                    beatmap.HitObjects.Add(circle);
+                }
+
+                return new Working(beatmap, audio);
+            }
+
             // Then the edge of the field, a circle every 64 along each side.
-            void edge(float x, float y) => beatmap.HitObjects.Add(new HitCircle
+            void onEdge(float x, float y) => beatmap.HitObjects.Add(new HitCircle
             {
                 StartTime = EDGE_TIME,
                 Position = new Vector2(x, y),
                 NewCombo = true,
             });
 
-            for (int i = 0; i <= 8; i++) edge(i * 64, 0);
-            for (int i = 1; i <= 6; i++) edge(field.X, i * 64);
-            for (int i = 7; i >= 0; i--) edge(i * 64, field.Y);
-            for (int i = 5; i >= 1; i--) edge(0, i * 64);
+            for (int i = 0; i <= 8; i++) onEdge(i * 64, 0);
+            for (int i = 1; i <= 6; i++) onEdge(field.X, i * 64);
+            for (int i = 7; i >= 0; i--) onEdge(i * 64, field.Y);
+            for (int i = 5; i >= 1; i--) onEdge(0, i * 64);
 
             return new Working(beatmap, audio);
         }

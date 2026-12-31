@@ -85,6 +85,8 @@ namespace osu_replay_renderer_netcore
             if (Stable.StablePlay.Active)
                 Stable.StablePlay.Counter = new Stable.StableScoreCounter(ScoreProcessor, Beatmap.Value, GameplayState.Beatmap, GameplayState.Ruleset, GameplayState.Mods, Score, Stable.StablePlay.Recorded);
 
+            HUD.HudLayout.Use(GameplayState.Ruleset.RulesetInfo.ShortName);
+
             // Part of the HUD, so they show and hide with it. By default they stand one above the
             // other in the left margin, above the game's own combo counter and progress bar.
             var pieces = new List<HUD.HudLayoutEditor.Piece>();
@@ -142,12 +144,13 @@ namespace osu_replay_renderer_netcore
             // HUD. What is placed is a frame the size of the field; the field is fitted to it.
             // The place was chosen over osu!'s field; those of the other modes have another shape
             // and stand elsewhere, and are left where the game puts them.
-            bool placesField = GameplayState.Ruleset.RulesetInfo.OnlineID == 0 && HUD.HudLayout.Get("playfield") != null;
+            bool hasField = GameplayState.Ruleset.RulesetInfo.OnlineID == 0;
+            bool placesField = hasField && HUD.HudLayout.Get(HUD.HudLayout.FIELD) != null;
 
-            if (game.HudEditMode || placesField)
+            if ((game.HudEditMode && hasField) || placesField)
             {
                 fieldFrame = new osu.Framework.Graphics.Containers.Container();
-                fieldPiece = place(fieldFrame, "playfield", "플레이필드", 0, 1);
+                fieldPiece = place(fieldFrame, HUD.HudLayout.FIELD, "플레이필드", 0, 1);
                 fieldPiece.Fine = true;
                 fieldPlaced = placesField;
             }
@@ -343,15 +346,11 @@ namespace osu_replay_renderer_netcore
             if (editing && config.Get<osu.Game.Configuration.HUDVisibilityMode>(osu.Game.Configuration.OsuSetting.HUDVisibilityMode) != osu.Game.Configuration.HUDVisibilityMode.Always)
                 config.SetValue(osu.Game.Configuration.OsuSetting.HUDVisibilityMode, osu.Game.Configuration.HUDVisibilityMode.Always);
 
-            // While the layout is being edited the replay stops on its last notes instead of
-            // going on to the results, so the pieces can still be moved about over the game.
-            if (Game is OsuGameRecorder { HudEditMode: true } && Host is CustomHosts.ReplayRecordGameHost host && !host.Frozen)
-            {
-                var last = Beatmap.Value.Beatmap.HitObjects.LastOrDefault();
-
-                if (last != null && GameplayClockContainer.CurrentTime >= last.StartTime - HUD.TestMap.STOP_BEFORE)
-                    host.Frozen = true;
-            }
+            // While the layout is being edited the replay stops at a moment the test map is made
+            // for instead of going on to the results, so the pieces can be moved about over the game.
+            if (Game is OsuGameRecorder { HudEditMode: true } && Host is CustomHosts.ReplayRecordGameHost host && !host.Frozen
+                && GameplayClockContainer.CurrentTime >= HUD.TestMap.EDGE_TIME - HUD.TestMap.STOP_BEFORE)
+                host.Frozen = true;
         }
 
         [osu.Framework.Allocation.Resolved]

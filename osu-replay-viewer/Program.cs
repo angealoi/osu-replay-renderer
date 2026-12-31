@@ -77,6 +77,7 @@ namespace osu_replay_renderer_netcore
             OptionDescription gameSetting;
             OptionDescription rulesetSetting;
             OptionDescription hudEdit;
+            OptionDescription hudEditRuleset;
             OptionDescription noKeyHistory;
             OptionDescription noHitErrorBar;
             OptionDescription noScorePanel;
@@ -325,6 +326,14 @@ namespace osu_replay_renderer_netcore
                         Description = "Instead of rendering, play the replay in a window where the renderer's own HUD pieces can be dragged to where they should be. The layout is kept for later renders",
                         DoubleDashes = new[] { "hud-edit" }
                     },
+                    hudEditRuleset = new()
+                    {
+                        Name = "HUD Layout Editor Ruleset",
+                        Description = "The mode whose layout the editor opens: osu, taiko, fruits or mania. Each has its own",
+                        DoubleDashes = new[] { "hud-edit-ruleset" },
+                        Parameters = new[] { "Ruleset = osu" },
+                        ProcessedParameters = new[] { "osu" }
+                    },
                     rulesetSetting = new()
                     {
                         Name = "Ruleset Setting",
@@ -541,6 +550,7 @@ namespace osu_replay_renderer_netcore
 
                 bool editing = hudEdit.Triggered;
                 game.HudEditMode = editing;
+                game.HudEditRuleset = hudEditRuleset[0];
                 game.ShowKeyHistory = !noKeyHistory.Triggered;
                 game.ShowHitErrorBar = !noHitErrorBar.Triggered;
                 game.ShowScorePanel = !noScorePanel.Triggered;

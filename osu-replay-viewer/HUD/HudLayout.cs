@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 
 namespace osu_replay_renderer_netcore.HUD
@@ -8,6 +9,7 @@ namespace osu_replay_renderer_netcore.HUD
     /// <summary>
     /// Where the renderer's own HUD pieces go. The places are chosen in the layout editor
     /// (<see cref="HudLayoutEditor"/>) and kept in a file, which every render then reads.
+    /// Each mode has a layout of its own: their fields differ in shape and in where they stand.
     /// </summary>
     public static class HudLayout
     {
@@ -21,7 +23,38 @@ namespace osu_replay_renderer_netcore.HUD
             public float Scale { get; set; } = 1;
         }
 
-        public static string FilePath => Path.Combine(DataFolder.Path, "hud-layout.json");
+        /// <summary>The mode whose layout only osu!'s field is part of, and the one the others start from.</summary>
+        public const string FIRST_MODE = "osu";
+
+        /// <summary>The piece that is osu!'s field.</summary>
+        public const string FIELD = "playfield";
+
+        private static string mode = FIRST_MODE;
+
+        /// <summary>The file of the mode in use.</summary>
+        public static string FilePath => FileFor(mode);
+
+        /// <summary>
+        /// The file a mode's layout is kept in, by the mode's short name. osu!'s has the name the
+        /// only layout had when there was one for all of them.
+        /// </summary>
+        public static string FileFor(string mode)
+        {
+            mode = string.Concat((mode ?? FIRST_MODE).Where(char.IsLetterOrDigit));
+
+            return Path.Combine(DataFolder.Path, mode.Length == 0 || mode == FIRST_MODE ? "hud-layout.json" : $"hud-layout-{mode}.json");
+        }
+
+        /// <summary>Take the layout of a mode from here on.</summary>
+        public static void Use(string mode)
+        {
+            mode ??= FIRST_MODE;
+
+            if (mode == HudLayout.mode) return;
+
+            HudLayout.mode = mode;
+            entries = null;
+        }
 
         private static Dictionary<string, Placement> entries;
 
@@ -33,6 +66,13 @@ namespace osu_replay_renderer_netcore.HUD
             {
                 if (File.Exists(FilePath))
                     entries = JsonSerializer.Deserialize<Dictionary<string, Placement>>(File.ReadAllText(FilePath));
+                else if (mode != FIRST_MODE && File.Exists(FileFor(FIRST_MODE)))
+                {
+                    // A mode with no layout of its own yet starts from osu!'s, as all of them had it
+                    // before. Once it is changed it is kept apart.
+                    entries = JsonSerializer.Deserialize<Dictionary<string, Placement>>(File.ReadAllText(FileFor(FIRST_MODE)));
+                    entries?.Remove(FIELD);
+                }
             }
             catch (Exception e)
             {
